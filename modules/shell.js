@@ -3340,6 +3340,9 @@
   };
   // SVG for a known key, else the (escaped) fallback glyph — an emoji from
   // MENU.icon or from a third-party app's manifest.
+  // The public mirror of the main modules (gen-public-repo.mjs rebuilds it after every deploy): three links on the site lead there.
+  const _GH_URL = 'https://github.com/juni4000/1bitclaw-modules';
+  const _GH_ICON = '<svg class="v3-gh" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 .297c-6.63 0-12 5.373-12 12 0 5.303 3.438 9.8 8.205 11.385.6.113.82-.258.82-.577 0-.285-.01-1.04-.015-2.04-3.338.724-4.042-1.61-4.042-1.61C4.422 18.07 3.633 17.7 3.633 17.7c-1.087-.744.084-.729.084-.729 1.205.084 1.838 1.236 1.838 1.236 1.07 1.835 2.809 1.305 3.495.998.108-.776.417-1.305.76-1.605-2.665-.3-5.466-1.332-5.466-5.93 0-1.31.465-2.38 1.235-3.22-.135-.303-.54-1.523.105-3.176 0 0 1.005-.322 3.3 1.23.96-.267 1.98-.399 3-.405 1.02.006 2.04.138 3 .405 2.28-1.552 3.285-1.23 3.285-1.23.645 1.653.24 2.873.12 3.176.765.84 1.23 1.91 1.23 3.22 0 4.61-2.805 5.625-5.475 5.92.42.36.81 1.096.81 2.22 0 1.606-.015 2.896-.015 3.286 0 .315.21.69.825.57C20.565 22.092 24 17.592 24 12.297c0-6.627-5.373-12-12-12"/></svg>';
   function _ic(name, fallback) {
     const d = _ICON[name];
     if (!d) return fallback == null ? '' : _escHtml(String(fallback));
@@ -4055,11 +4058,13 @@
     #v3 .v3-sb-statrows{flex-direction:column;gap:5px;padding-bottom:4px}
     #v3 .v3-sb-logrow{display:flex;align-items:stretch;gap:6px}
     #v3 .v3-sb-tg .v3-ic{width:15px;height:15px;color:var(--c-text2)}
-    #v3 .v3-sb-log{flex:1;background:var(--c-bg2);border:1px solid var(--c-border2);color:var(--c-text2);border-radius:6px;padding:6px 8px;font-size:11px;cursor:pointer;font-family:inherit;text-align:left;transition:color .12s,border-color .12s}
+    #v3 .v3-sb-log{flex:1;min-width:0;white-space:nowrap;background:var(--c-bg2);border:1px solid var(--c-border2);color:var(--c-text2);border-radius:6px;padding:6px 5px;font-size:11px;cursor:pointer;font-family:inherit;text-align:left;transition:color .12s,border-color .12s}
     #v3 .v3-sb-log:hover{color:var(--c-text);border-color:var(--c-accent)}
     #v3 .v3-sb-tg{display:flex;align-items:center;justify-content:center;width:32px;flex:0 0 auto;background:var(--c-bg2);border:1px solid var(--c-border2);border-radius:6px;color:#229ED9;text-decoration:none;transition:color .12s,border-color .12s}
     #v3 .v3-sb-tg:hover{color:#2AABEE;border-color:#2AABEE}
     #v3 .v3-sb-tg svg{width:16px;height:16px;display:block}
+    #v3 .v3-sb-gh{color:var(--c-text2)}
+    #v3 .v3-sb-gh:hover{color:var(--c-text);border-color:var(--c-text2)}
     #v3 .v3-srow{display:flex;justify-content:space-between;font-size:11px}
     #v3 .v3-sval{font-weight:600}
     #v3 .v3-sval.ok{color:var(--c-green)}
@@ -4381,6 +4386,9 @@
     #v3 .v3-hero-h{font-size:27px;line-height:1.2;font-weight:800;letter-spacing:-.01em;margin:0 0 10px;max-width:660px}
     #v3 .v3-hero-p{font-size:14px;line-height:1.55;color:var(--c-text2);margin:0 0 18px;max-width:610px}
     #v3 .v3-hero-cta{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:22px}
+    #v3 .v3-hero-gh{display:inline-flex;align-items:center;gap:8px;min-height:40px;padding:0 8px;font-size:14px;font-weight:600;color:var(--c-text2);text-decoration:none}
+    #v3 .v3-hero-gh:hover{color:var(--c-text);text-decoration:underline;text-underline-offset:3px}
+    #v3 .v3-hero-gh svg{width:18px;height:18px;flex:0 0 auto}
     #v3 .v3-btn-pri{display:inline-flex;align-items:center;gap:8px;background:var(--c-accent);color:#000;border:none;border-radius:10px;padding:11px 20px;font-size:14px;font-weight:700;font-family:inherit;cursor:pointer;transition:background .12s}
     #v3 .v3-btn-pri:hover{background:var(--c-accent2)}
     #v3 .v3-btn-sec{display:inline-flex;align-items:center;gap:8px;background:transparent;color:var(--c-text);border:1px solid var(--c-border2);border-radius:10px;padding:10px 18px;font-size:14px;font-weight:600;font-family:inherit;cursor:pointer;transition:border-color .12s}
@@ -4546,6 +4554,7 @@
             <div class="v3-sb-logrow">
               <button class="v3-sb-log" id="v3-sb-logbtn" onclick="__v3.toggleConsole()" title="Activity console — module loads + broadcasts">📜 Show log</button>
               <a class="v3-sb-tg" href="/dev" target="_blank" rel="noopener" title="Developer portal — build a third-party app" aria-label="Developer portal">${_ic('ui-code')}</a>
+              <a class="v3-sb-tg v3-sb-gh" href="${_GH_URL}" target="_blank" rel="noopener" title="Source code of the main modules on GitHub" aria-label="Source code on GitHub">${_GH_ICON}</a>
               <a class="v3-sb-tg" href="https://t.me/bitclawcom" target="_blank" rel="noopener" title="Telegram: bitclawcom" aria-label="Telegram bitclawcom">
                 <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M9.78 18.65l.28-4.23 7.68-6.92c.34-.31-.07-.46-.52-.19L7.74 13.3 3.64 12c-.88-.25-.89-.86.2-1.3l15.97-6.16c.73-.33 1.43.18 1.15 1.3l-2.72 12.81c-.19.91-.74 1.13-1.5.71L12.6 16.3l-1.99 1.93c-.23.23-.42.42-.83.42z"/></svg>
               </a>
@@ -4762,6 +4771,7 @@ ${groups.map(g => `
           ${_flag('solutionsUI')
             ? `<button class="v3-btn-sec" onclick="__v3.nav('solutions')">See what you can set up${_ic('ui-arrow')}</button>`
             : `<button class="v3-btn-sec" onclick="__v3.nav('discover')">Look around first${_ic('ui-arrow')}</button>`}
+          <a class="v3-hero-gh" href="${_GH_URL}" target="_blank" rel="noopener" title="The code of the main modules, MIT licence. The site runs exactly these files.">${_GH_ICON}Open source on GitHub</a>
         </div>
         <ol class="v3-steps">
           <li class="v3-step"><span class="n">1</span><span><b>Connect or create a wallet</b>Paste a key, generate a new one, or use a wallet extension.</span></li>
@@ -4783,7 +4793,7 @@ ${groups.map(g => `
     // "loaded from chain" — modules are CDN-first, integrity-checked, with the
     // on-chain copy as fallback.
     const mlTxid = (window.__LQ__ && /^[0-9a-f]{64}$/.test(window.__LQ__.mlTxid || '')) ? window.__LQ__.mlTxid : '';
-    const foot = `<div class="v3-home-foot">Every post, task, payment and app here is a BSV transaction — public and permanent.${mlTxid ? ` This app is published on-chain: <a href="https://whatsonchain.com/tx/${mlTxid}" target="_blank" rel="noopener" title="The manifest this app booted from">${mlTxid.slice(0, 8)}…${mlTxid.slice(-6)} ↗</a>` : ''}</div>`;
+    const foot = `<div class="v3-home-foot">Every post, task, payment and app here is a BSV transaction — public and permanent.${mlTxid ? ` This app is published on-chain: <a href="https://whatsonchain.com/tx/${mlTxid}" target="_blank" rel="noopener" title="The manifest this app booted from">${mlTxid.slice(0, 8)}…${mlTxid.slice(-6)} ↗</a>` : ''} The code of the main modules is open: <a href="${_GH_URL}" target="_blank" rel="noopener">GitHub ↗</a></div>`;
 
     // solutions-first-ui-plan §3.3 — the ready solutions, filled in after the
     // paint by _fillHomeSolutions(): which ones are ready is computed from the
