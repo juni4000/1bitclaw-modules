@@ -201,11 +201,14 @@
     return _scryptLibLoadPromise;
   }
 
-  // Lazy map-core loader for the detail mini-map (same pattern as _ensureScryptLib;
-  // Leaflet itself is loaded globally by liquid_fast.html's <head>).
+  // Lazy map-core loader for the detail mini-map (same pattern as _ensureScryptLib).
+  // Leaflet is loaded on demand by liquid_fast.html's __bcEnsureLeaflet.
   function _ensureMapCore() {
-    if (window.BitClawMapCore) return Promise.resolve(window.BitClawMapCore);
-    return new Promise(resolve => {
+    const leafletReady = typeof window.__bcEnsureLeaflet === 'function'
+      ? window.__bcEnsureLeaflet().catch(() => null)
+      : Promise.resolve(window.L || null);
+    if (window.BitClawMapCore) return leafletReady.then(() => window.BitClawMapCore);
+    return leafletReady.then(() => new Promise(resolve => {
       const src = '/modules/map-core.js';
       if (document.querySelector(`script[src="${src}"]`)) {
         const t0 = Date.now();
@@ -221,7 +224,7 @@
       s.onload = () => resolve(window.BitClawMapCore || null);
       s.onerror = () => resolve(null);
       document.head.appendChild(s);
-    });
+    }));
   }
 
   // Clickable #tags in ALREADY-ESCAPED text → discover tag-view (matrix 1.4)

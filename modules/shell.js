@@ -3715,6 +3715,11 @@
     // Show animated loading screen (module fetch can take seconds on cold start)
     main.innerHTML = _loadingHTML(page);
 
+    // The homepage may have started without the BSV SDK (liquid_fast.html). Every other page needs it: without it
+    // addressFromHashtag and the geo, tag and DNS anchors are null, and nothing can be read from the chain or signed.
+    try { await window.__bcLoadSdk?.(); } catch (e) { console.warn('[shell] BSV SDK did not load:', e?.message || e); }
+    if (seq !== _mountSeq) return;
+
     // Load + mount scenario module
     const moduleNames = {
       discover: 'discover', 'post-need': 'post-need',
@@ -3846,6 +3851,11 @@
     }
     if (modName) {
       try {
+        // Maps need Leaflet, which liquid_fast.html no longer loads on every page.
+        if (modName === 'discover' || modName === 'post-need' || modName === 'rental' ||
+            modName === 'mindmap' || modName === 'taskboard' || modName === 'social') {
+          try { await window.__bcEnsureLeaflet?.(); } catch {}
+        }
         // v3-discover and v3-post-need depend on v3-map-core
         if (modName === 'discover' || modName === 'post-need') {
           await _loadModule('map-core').catch(() => {});
@@ -7321,6 +7331,7 @@ ${foot}
     openDetails(item) { State.set({ detailsItem: item }); _renderDetails(item); },
     closeDetails() { State.set({ detailsItem: null }); _closeDetails(); },
     async connectWallet() {
+      try { await (window.__bcLoadSdk || window.__LQ__?.loadSdk)?.(); } catch {}
       const mode = bc.wallet.mode || 'wif';
       if (mode === 'yours' || mode === 'brc100') {
         const statusElId = mode === 'brc100' ? 'v3-brc100-status' : 'v3-yours-status';
@@ -7438,9 +7449,10 @@ ${foot}
      * тот же загрузчик, что и остальные модули (с цепи по txid, иначе CDN). */
     loadModule(name) { return _loadModule(name); },
     /* ── generate a new WIF with mandatory save confirmation ── */
-    generateWif() {
+    async generateWif() {
       const panel = document.getElementById('v3-wif-gen-panel');
       if (!panel) return;
+      try { await (window.__bcLoadSdk || window.__LQ__?.loadSdk)?.(); } catch {}
       let wif = '', addr = '';
       try {
         const SDK = bc.util && bc.util.sdk;
@@ -7473,6 +7485,7 @@ ${foot}
         </div>`;
     },
     async connectGeneratedWif() {
+      try { await (window.__bcLoadSdk || window.__LQ__?.loadSdk)?.(); } catch {}
       const ok = document.getElementById('v3-wif-gen-ok');
       if (!ok || !ok.checked) {
         _showCapabilityBanner('Please confirm you saved the WIF — it cannot be recovered.', 'warn');

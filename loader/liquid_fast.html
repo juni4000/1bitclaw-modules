@@ -114,15 +114,39 @@
       ]
     }
     </script>
-    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
-        integrity="sha384-sHL9NAb7lN7rfvG5lfHpm643Xkcjzp4jFvuavGOndn6pjVqS6ny56CAt3nsEVT4H"
-        crossorigin="anonymous">
-    <link
+    <!-- Fonts: preconnect + non-blocking stylesheet (display=swap). Leaflet is
+         loaded only when a map module asks for it — see window.__bcEnsureLeaflet. -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link rel="preload" as="style"
         href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Inter:wght@400;500;600;700&display=swap"
-        rel="stylesheet">
-    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
-        integrity="sha384-cxOPjt7s7Iz04uaHJceBmS+qpjv2JkIHNVcuOrM+YHwZOmJGBXI00mdUXEq65HTH"
-        crossorigin="anonymous"></script>
+        onload="this.onload=null;this.rel='stylesheet'">
+    <noscript>
+        <link rel="stylesheet"
+            href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Inter:wght@400;500;600;700&display=swap">
+    </noscript>
+    <script>
+        window.__bcEnsureLeaflet = function () {
+            if (window.L) return Promise.resolve(window.L);
+            if (window.__bcLeafletP) return window.__bcLeafletP;
+            window.__bcLeafletP = new Promise(function (resolve, reject) {
+                var css = document.createElement('link');
+                css.rel = 'stylesheet';
+                css.href = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.css';
+                css.integrity = 'sha384-sHL9NAb7lN7rfvG5lfHpm643Xkcjzp4jFvuavGOndn6pjVqS6ny56CAt3nsEVT4H';
+                css.crossOrigin = 'anonymous';
+                document.head.appendChild(css);
+                var s = document.createElement('script');
+                s.src = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.js';
+                s.integrity = 'sha384-cxOPjt7s7Iz04uaHJceBmS+qpjv2JkIHNVcuOrM+YHwZOmJGBXI00mdUXEq65HTH';
+                s.crossOrigin = 'anonymous';
+                s.onload = function () { resolve(window.L); };
+                s.onerror = function () { reject(new Error('Leaflet failed to load')); };
+                document.head.appendChild(s);
+            });
+            return window.__bcLeafletP;
+        };
+    </script>
     <style>
         :root {
             --bg: #080c14;
@@ -2627,8 +2651,13 @@
             }
         }
 
-        async function loadSdk() {
-            if (STATE.bsvReady) return true;
+        // One download however many callers ask at once (boot, the shell's page mount, a wallet button).
+        let _sdkLoading = null;
+        function loadSdk() {
+            if (STATE.bsvReady) return Promise.resolve(true);
+            return _sdkLoading || (_sdkLoading = _loadSdkOnce().finally(() => { _sdkLoading = null; }));
+        }
+        async function _loadSdkOnce() {
 
             const tryLoad = async (url) => {
                 // Remove any previous failed script tag before retrying
@@ -2697,6 +2726,7 @@
             const pkBytes = hash.slice(0, 32);
             const hexString = bytesToHex(pkBytes);
 
+            if (!STATE.bsvReady) await loadSdk();
             if (!STATE.bsvReady) throw new Error('SDK not loaded');
             const pk = PrivKey.fromString(hexString, 'hex');
             return {
@@ -3041,6 +3071,7 @@
         function extractOpReturn(txHex) {
             const results = [];
             try {
+                if (!Tx) throw new Error('SDK not loaded');
                 const tx = Tx.fromHex(txHex);
                 for (const out of tx.outputs) {
                     const script = out.lockingScript;
@@ -3104,10 +3135,23 @@
                     if ((bytes[i] === '00' && bytes[i + 1] === '6a') || bytes[i] === '6a') {
                         const start = bytes[i] === '00' ? i + 2 : i + 1;
                         const lenByte = parseInt(bytes[start], 16);
-                        if (lenByte > 0 && lenByte <= 75 && start + 1 + lenByte <= bytes.length) {
-                            const dataBits = bytes.slice(start + 1, start + 1 + lenByte);
+                        let dataStart = start + 1, length = 0;
+                        if (lenByte > 0 && lenByte <= 75) {
+                            length = lenByte;
+                        } else if (lenByte === 0x4c && start + 2 <= bytes.length) { // OP_PUSHDATA1
+                            length = parseInt(bytes[start + 1], 16);
+                            dataStart = start + 2;
+                        } else if (lenByte === 0x4d && start + 3 <= bytes.length) { // OP_PUSHDATA2, LE
+                            length = parseInt(bytes[start + 2] + bytes[start + 1], 16);
+                            dataStart = start + 3;
+                        } else if (lenByte === 0x4e && start + 5 <= bytes.length) { // OP_PUSHDATA4, LE
+                            length = parseInt(bytes[start + 4] + bytes[start + 3] + bytes[start + 2] + bytes[start + 1], 16);
+                            dataStart = start + 5;
+                        }
+                        if (length > 0 && dataStart + length <= bytes.length) {
+                            const dataBits = bytes.slice(dataStart, dataStart + length);
                             try {
-                                const text = dataBits.map(h => String.fromCharCode(parseInt(h, 16))).join('');
+                                const text = new TextDecoder().decode(Uint8Array.from(dataBits.map(h => parseInt(h, 16))));
                                 results.push(text);
                             } catch (_) { }
                         }
@@ -3337,6 +3381,8 @@
                 window.__LQ__.mlTxid = txid;
                 window.__LQ__.verifyModuleIntegrity = verifyModuleIntegrity;
                 window.__LQ__.getCacheBustSuffix = _cacheBustSuffix;
+                window.__LQ__.loadSdk = loadSdk;
+                window.__bcLoadSdk = loadSdk;
                 // Exposed so shell.js can assemble chunked (mainChunks, >90KB)
                 // third-party app code the same way this loader does for the
                 // shell/module main chunks below — otherwise chunked apps have
@@ -3404,9 +3450,10 @@
                 const chunkSet = new Set(Array.isArray(links.mainChunks) ? links.mainChunks : []);
 
                 // ── Loading strategy ──────────────────────────────────────
-                // CRITICAL (always load upfront):   main (shell), outbox, policy
-                // PRELOAD  (load in background):     _preload[] from manifest or user settings
-                // LAZY     (load on demand by shell): everything else
+                // CRITICAL (always load upfront):   main (shell) + the module this route needs
+                // PRELOAD  (load in background):     _preload[] from the manifest, if any
+                // LAZY     (load on demand by shell): everything else, including outbox/inbox/policy
+                //                                    unless that page is the current route
                 //
                 // Shell's _loadModule() handles lazy loading — if BitClawV2Modules[name]
                 // is already registered, it skips. Otherwise fetches via __LQ__.loadCode().
@@ -3419,12 +3466,18 @@
                 // Add URL-predicted module to CRITICAL list (determined before shell loads)
                 const _predicted = sessionStorage.getItem('bc_v3_predicted_module');
                 sessionStorage.removeItem('bc_v3_predicted_module'); // consume once
-                const _CRITICAL = new Set(['main', 'outbox', 'policy', 'inbox',
-                                           ...(_predicted ? [_predicted] : [])]);
+                const _routeSegNow = _SEG1 === 'v3' ? (_PATH_SEGS[1] || '') : _SEG1;
+                const _routeCritical = [];
+                if (_predicted) _routeCritical.push(_predicted);
+                if (_routeSegNow === 'outbox' || _routeSegNow === 'approvals') _routeCritical.push('outbox');
+                if (_routeSegNow === 'inbox') _routeCritical.push('inbox');
+                if (_routeSegNow === 'policy') _routeCritical.push('policy');
+                const _CRITICAL = new Set(['main', ..._routeCritical]);
                 if (_predicted) log('FETCH', `[smart-preload] predicted module: ${_predicted}`);
-                // Modules to preload in background (from manifest or defaults)
+                // Modules to preload in background (from manifest only — do not
+                // force taskboard/social onto the homepage).
                 const _preloadList = Array.isArray(links._preload) ? links._preload : [];
-                const _PRELOAD    = new Set([..._preloadList, 'taskboard', 'social']);
+                const _PRELOAD    = new Set(_preloadList);
                 // User setting: disable lazy (load all upfront for offline use)
                 const _loadAll    = URL_PARAMS.get('load_all') === '1'
                                  || localStorage.getItem('bc_v3_load_all') === '1';
@@ -3649,7 +3702,21 @@
             setProgress(10, 'Initializing runtime…');
 
             try {
-                await loadSdk();
+                window.__bcLoadSdk = loadSdk;
+                // The BSV SDK is ~471 KB, and the homepage can be painted without it, but only for a visitor with no
+                // wallet at all. A wallet of any kind waits for it: a session key, one locked with a passphrase
+                // (the unlock dialog opens over the homepage and needs the SDK to accept the right passphrase),
+                // Yours, BRC-100. Everybody else gets it with the first touch of the page, and the shell waits for
+                // it before it opens any page but home: every anchor address is derived with it.
+                const _hasWallet = (() => {
+                    try {
+                        return !!(sessionStorage.getItem('bc_v3_wif') || (localStorage.getItem('bc_v3_wallet_mode') || 'wif') !== 'wif' ||
+                            ['bc_v3_wif', 'bc_v3_wif_enc', 'bc_v3_yours_address', 'bc_v3_brc100_address'].some(k => localStorage.getItem(k)));
+                    } catch { return true; }
+                })();
+                const _onHome = !_SEG1 || _SEG1 === 'home';
+                if (wif || _hasWallet || !_onHome) await loadSdk();
+                else for (const ev of ['pointerdown', 'keydown']) window.addEventListener(ev, () => { loadSdk().catch(() => {}); }, { once: true, capture: true, passive: true });
 
                 if (wif) {
                     log('BOOT', 'Parent WIF provided. Enabling agent child keys.');
