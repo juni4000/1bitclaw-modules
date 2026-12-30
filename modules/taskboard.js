@@ -1296,6 +1296,7 @@
           // resolve/escrow off a real txid, which an ephemeral task doesn't have yet).
           if (!bc()?.freepost) throw new Error('bc.freepost not available — reload and try again');
           await bc().freepost.publish(record, anchors);
+          try { bc()?.track?.action?.('taskboard', 'taskboard.free'); } catch {}
           st('⚡ Published (free) — find it under Mine → ⚡ Free posts, promote it to chain when ready for bids.');
         } else {
           await bc()?.outbox?.addDraft?.({ id, label:'Post task: '+body.slice(0,40), record, anchors, sats, source:'v3-taskboard', meta:{taskId:id} });

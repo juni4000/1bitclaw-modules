@@ -1809,6 +1809,7 @@
           return { item: norm ? _itemFromFreePost(norm) : null };
         })();
         if (ephItem && !_state.data.find(i => i.eh === ephItem.eh)) { _state.data.unshift(ephItem); _refreshMap(); _renderList(); }
+        try { b?.track?.action?.('discover', 'discover.free'); } catch {}
         st('✓ Shared live. Open the post to save it on the blockchain.');
       } else {
         await b?.outbox?.addDraft?.({

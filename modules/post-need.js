@@ -445,6 +445,7 @@
       if (!_bc.freepost) { _showStatus('Free post requires the core module (bc.freepost) — try again after reload.', 'warn'); return; }
       try {
         await _bc.freepost.publish(record, anchors);
+        try { _bc.track?.action?.('post-need', 'post-need.free'); } catch {}
         _step = 0;
         _draft = { title:'', desc:'', cat:'Services', budget:'', geo:'', deadline:'', isPublic:true, allowAgents:false, requireApproval:false, encryptedResponse:false, linkedTarget:'', freePost:false };
         if (_container) {

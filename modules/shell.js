@@ -2093,6 +2093,7 @@
       State.set({ route: { page, params } });
       Bus.emit('route:change', { page, params });
       _mountModule(page, params);
+      try { bc.track?._open?.(page); } catch {}
       // Lab → Early access is its own row (key 'solutions-early'), not the Solutions row.
       _setSidebarActive(page === 'solutions' && params?.[0] === 'early' ? 'solutions-early' : page);
       _setHeaderTitle(page);
@@ -7494,6 +7495,7 @@ ${foot}
       if (!this._genWif) return;
       try {
         const r = bc.wallet.connect(this._genWif);
+        try { bc.track?.('wallet_created', { module: 'wallet' }); } catch {}
         this._genWif = null;
         await bc.profiles?.ensureKeys?.().catch(() => null);
         State.set({ wallet: { connected: true, address: r.address } });
@@ -10281,8 +10283,174 @@ ${foot}
    */
   
 
+  /* ── Privacy-safe usage events (bc.track) ───────────────────────────────
+   * Anonymous per-tab counts of module opens, time, a few actions, drafts
+   * and broadcasts. Never sends WIF, addresses, txids, or user content.
+   * DNT / GPC: send nothing. /ev failures never reach the UI. */
+  function _evInit() {
+    if (bc.track) return;
+    const ENDPOINT = '/ev';
+    const ALLOWED = { module_open:1, module_time:1, action:1, tx_drafted:1, tx_broadcast:1, wallet_connected:1, wallet_created:1, error:1 };
+    const q = [];
+    let sid = '';
+    let timer = 0;
+    let curMod = '';
+    let t0 = 0;
+    let acc = 0;
+    let visible = true;
+    let wasConnected = false;
+
+    function dnt() {
+      try {
+        if (navigator.globalPrivacyControl) return true;
+        const v = navigator.doNotTrack || window.doNotTrack || navigator.msDoNotTrack;
+        return v === '1' || v === 'yes';
+      } catch { return false; }
+    }
+    function sessionId() {
+      if (sid) return sid;
+      try { sid = sessionStorage.getItem('bc_ev_sid') || ''; } catch {}
+      if (!/^[A-Za-z0-9_-]{8,40}$/.test(sid)) {
+        const buf = new Uint8Array(12);
+        try { crypto.getRandomValues(buf); } catch { for (let i = 0; i < buf.length; i++) buf[i] = (Math.random() * 256) | 0; }
+        sid = Array.from(buf, b => b.toString(16).padStart(2, '0')).join('');
+        try { sessionStorage.setItem('bc_ev_sid', sid); } catch {}
+      }
+      return sid;
+    }
+    function modName(v) {
+      const s = String(v || '').toLowerCase().replace(/^v3-/, '').replace(/[^a-z0-9-]/g, '').slice(0, 32);
+      return s || (curMod || 'shell');
+    }
+    function actId(v) {
+      return String(v || '').toLowerCase().replace(/[^a-z0-9._-]/g, '').slice(0, 48);
+    }
+    function scrub(msg) {
+      return String(msg || '').replace(/[\u0000-\u001f]/g, '')
+        .replace(/\b[0-9a-f]{64}\b/gi, '[txid]')
+        .replace(/\b[13][a-km-zA-HJ-NP-Z1-9]{25,34}\b/g, '[addr]')
+        .replace(/\b(?:wif|priv(?:ate)?[_-]?key)\b[:\s]*\S+/gi, '[key]')
+        .slice(0, 80);
+    }
+    function flush(useBeacon) {
+      if (dnt() || !q.length) { q.length = 0; return; }
+      const body = JSON.stringify({ sid: sessionId(), events: q.splice(0, 20) });
+      try {
+        if (useBeacon && navigator.sendBeacon) {
+          navigator.sendBeacon(ENDPOINT, new Blob([body], { type: 'application/json' }));
+          return;
+        }
+        fetch(ENDPOINT, { method: 'POST', headers: { 'content-type': 'application/json' }, body, keepalive: true }).catch(() => {});
+      } catch {}
+    }
+    function enqueue(ev) {
+      if (dnt()) return;
+      q.push(ev);
+      if (q.length >= 10) flush(false);
+      else if (!timer) timer = setTimeout(() => { timer = 0; flush(false); }, 4000);
+    }
+    function track(event, fields) {
+      try {
+        if (!ALLOWED[event] || dnt()) return;
+        const f = fields || {};
+        const ev = { e: event, m: modName(f.module || f.m || curMod) };
+        if (event === 'module_open') ev.r = '/' + ev.m;
+        if (event === 'module_time') {
+          const s = Math.round(Number(f.seconds ?? f.s) || 0);
+          if (s < 1) return;
+          ev.s = Math.min(86400, s);
+        }
+        if (event === 'action' || event === 'tx_drafted' || event === 'tx_broadcast') ev.a = actId(f.action || f.a);
+        if (event === 'error') { ev.k = actId(f.kind || f.k || 'error').slice(0, 32) || 'error'; ev.a = scrub(f.message || f.a); }
+        enqueue(ev);
+      } catch {}
+    }
+    track.action = function (module, action) { track('action', { module, action }); };
+    track._open = function (page) {
+      try {
+        flushTime();
+        curMod = modName(page);
+        t0 = Date.now();
+        acc = 0;
+        visible = document.visibilityState !== 'hidden';
+        track('module_open', { module: curMod, route: '/' + curMod });
+      } catch {}
+    };
+    function flushTime() {
+      if (!curMod) return;
+      const now = Date.now();
+      if (visible) acc += now - t0;
+      const sec = Math.round(acc / 1000);
+      if (sec >= 1) track('module_time', { module: curMod, seconds: sec });
+      curMod = '';
+      acc = 0;
+    }
+    bc.track = track;
+
+    try {
+      if (bc.outbox && typeof bc.outbox.addDraft === 'function' && !bc.outbox.addDraft._ev) {
+        const origAdd = bc.outbox.addDraft.bind(bc.outbox);
+        const wrappedAdd = function (d) {
+          try {
+            const src = modName(d?.source || curMod);
+            const kind = String(d?.record || '').split('|')[0].toLowerCase().replace(/[^a-z0-9_]/g, '').slice(0, 16);
+            const action = actId(src + '.' + (kind || 'draft'));
+            track('action', { module: src, action });
+            track('tx_drafted', { module: src, action });
+          } catch {}
+          return origAdd(d);
+        };
+        wrappedAdd._ev = true;
+        bc.outbox.addDraft = wrappedAdd;
+      }
+      if (bc.outbox && typeof bc.outbox.markSent === 'function' && !bc.outbox.markSent._ev) {
+        const origSent = bc.outbox.markSent.bind(bc.outbox);
+        const wrappedSent = async function (id, txid, opts) {
+          const result = await origSent(id, txid, opts);
+          try {
+            const src = modName(result?.source || curMod);
+            track('tx_broadcast', { module: src, action: actId(src + '.sent') });
+          } catch {}
+          return result;
+        };
+        wrappedSent._ev = true;
+        bc.outbox.markSent = wrappedSent;
+      }
+    } catch {}
+
+    try { wasConnected = !!(bc.wallet?.isConnected?.() || bc.identity?.isConnected?.()); } catch {}
+    window.addEventListener('bc:wallet:updated', () => {
+      try {
+        const now = !!(bc.wallet?.isConnected?.() || bc.identity?.isConnected?.());
+        if (now && !wasConnected) track('wallet_connected', { module: curMod || 'wallet' });
+        wasConnected = now;
+      } catch {}
+    });
+    window.addEventListener('error', (e) => {
+      try { track('error', { module: curMod || 'shell', kind: 'runtime', message: e?.message || 'error' }); } catch {}
+    });
+    window.addEventListener('unhandledrejection', (e) => {
+      try { track('error', { module: curMod || 'shell', kind: 'promise', message: e?.reason?.message || String(e?.reason || 'rejection') }); } catch {}
+    });
+    document.addEventListener('visibilitychange', () => {
+      try {
+        if (document.visibilityState === 'hidden') {
+          if (curMod && visible) { acc += Date.now() - t0; visible = false; }
+          const sec = Math.round(acc / 1000);
+          if (curMod && sec >= 1) { track('module_time', { module: curMod, seconds: sec }); acc = 0; }
+          flush(true);
+        } else {
+          visible = true;
+          t0 = Date.now();
+        }
+      } catch {}
+    });
+    window.addEventListener('pagehide', () => { try { flushTime(); flush(true); } catch {} });
+  }
+
   /* ── Init ──────────────────────────────────────────────────────────────── */
   async function init() {
+    try { _evInit(); } catch {}
     // Inject CSS
     if (!document.getElementById('v3-styles')) {
       const style = document.createElement('style');
