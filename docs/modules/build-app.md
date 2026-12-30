@@ -1,0 +1,29 @@
+# Build App
+
+Publish JavaScript apps to the blockchain, browse apps other people published, and install them into the sidebar.
+
+## How it works
+
+- App code is stored on chain as `CD|` records, split into ≤90 KB chunks. An app is described by an `ML|` manifest (name, icon, category, version, main module txid, permissions), sent with 1 sat to `#APPS` so it is listed.
+- Installed third-party apps run in a locked-down sandboxed iframe with a small message bridge, not with the site's full internal API. The developer portal (`/dev/`) documents that API.
+- Apps can be boosted (`ATP2`, satoshis locked in a contract and returned) to rank higher.
+- An app may have a price (`price: {"sats": 100}` in the manifest): paid once, straight to the author, later versions included; anybody may look for 5 minutes first. The code of every app is public on the chain, so the price is a door, not a lock.
+- The last 10 versions of an app can be installed from its page. "Report this app" goes to a person who can take the app off the list.
+- An app belongs to the address that signed its first record; only that address can update it.
+
+## Using it
+
+1. **Apps**: find an app, read it, Install. It appears in the sidebar under Apps.
+2. **Create**: code → Run (the same closed frame users get) → name and description → Publish. The code goes to the Outbox first; once it is sent, the description is added there by itself.
+3. **My apps**: Update fills the form from the published app.
+
+## What an agent can do
+
+- Write an app: `openDeployTab` (or `openPublishForm`, the same page), put the source into `code`. It must register one module: `window.BitClawV2Modules['main'] = { meta: { title, icon, version, description }, mount(root, ctx) { … }, unmount() {} }`. Name, icon and description are taken from `meta`. The person presses Run to try it; when it fails, "Have the Copilot fix it" hands you the error: correct `code` and say in one sentence what was wrong.
+- Publish it whole: fill `name`, `icon`, `description`, `version`, `category`, `color`, `dnsName`, `author`, `contracts`, `price` (sats, empty = free), leave `mainModule` empty, run `queuePublish`. Say what code is being queued before queueing it.
+- Only the code (an agent script, a part of an app): `code`, `moduleId`, then `queueDeploy`; the txid appears on the page after sending. `mainModule` takes the txid of code that is already on the chain.
+- Not available to agents: install, uninstall, buying an app, boosts, attestations, reports.
+
+## Costs and cautions
+
+Code costs roughly its size in fees. Installing someone else's app runs their code in a sandbox; the person decides.
