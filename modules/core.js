@@ -9512,8 +9512,9 @@ if (!bc.dns) {
           result._source = 'chain';
           result._anchor = addr;
         } else if (workerState) {
-          // Worker fills the gap when chain scan finds nothing
-          result = workerState;
+          // Worker fills the gap when chain scan finds nothing (a name registered minutes ago, or a provider that is down).
+          // The index says OWNED where the chain path says ACTIVE or EXPIRED: one word for one thing, or callers miss their own name.
+          result = workerState.status === 'OWNED' ? { ...workerState, status: workerState.expiresAt > 0 && workerState.expiresAt < Date.now() / 1000 ? 'EXPIRED' : 'ACTIVE' } : workerState;
         } else {
           result = { status: 'AVAILABLE', name: n, targetType: '', targetRef: '', confirmed: true, _source: 'chain', _anchor: addr };
         }

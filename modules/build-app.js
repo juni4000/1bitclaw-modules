@@ -2378,7 +2378,7 @@ opens your app for anyone.
         _tab = 'detail'; _detailAppId = ctx.params[1];
       } else {
         const t = ctx?.params?.[0];
-        _tab = ['deploy', 'publish', 'test'].includes(t) ? 'create' : ['browse', 'create', 'mine', 'installed', 'spec'].includes(t) ? t : 'browse';
+        _tab = ['deploy', 'publish', 'test'].includes(t) ? 'create' : ['browse', 'create', 'mine', 'installed', 'spec'].includes(t) ? t : _pub() ? 'create' : 'browse';   // a publication under way (or its name to register) is on Create
       }
       _apps = []; _myApps = [];
       _advance();
