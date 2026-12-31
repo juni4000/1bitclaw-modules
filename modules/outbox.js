@@ -117,6 +117,7 @@
     RX:  ['id','targetTxid','type','senderAddr'],
     BO:  ['id','targetTxid','senderAddr'],
     LM:  ['bundleId','idx','tot','data'],
+    APP_PAY: ['ver','app','cents','records paid for'],
   };
 
   const RECORD_LONG_FIELDS = new Set(['encoded','code','manifest','instruction','eciesPubB64','body','data']);
