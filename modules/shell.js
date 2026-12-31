@@ -3900,11 +3900,11 @@
           // opt-out — sandboxMode in stored app records is ignored (records
           // live in localStorage and are not a trust boundary).
           const displayTag = mainTxid ? mainTxid.slice(0, 12) + '…' : `${(mainChunks||[]).length} chunks`;
-          const permsTag = permissions.size ? ` · granted: ${[...permissions].join(', ')}` : '';
+          const permsTag = permissions.size ? ` May use: ${[...permissions].join(', ')}.` : '';
           main.innerHTML = `<div class="v3-app">
             <div id="v3-app-security-banner" style="display:flex;align-items:center;gap:8px;padding:6px 14px;background:#0f1a10;border-bottom:1px solid #16c78444;font-size:11px;color:#8fd6b4;flex-shrink:0">
               <span>🔒</span>
-              <span>Third-party app — sandboxed iframe. No wallet key or cookie access.${_escHtml(permsTag)}</span>
+              <span>Made by its author, not by this site. It cannot see your wallet key; it can use the internet.${_escHtml(permsTag)}</span>
               ${guest ? '<button data-install style="margin-left:auto;flex-shrink:0;background:var(--c-accent);color:#000;font-weight:700;border:none;border-radius:6px;padding:6px 12px;font-size:12px;cursor:pointer">Install</button>' : `<span style="margin-left:auto;font-family:monospace;color:#16c78444">${displayTag}</span>`}
             </div>
             <div id="v3-mod-container" class="v3-mod-wrap" style="flex:1;min-height:0"></div></div>`;
@@ -6905,7 +6905,7 @@ ${foot}
         const { code, mainTxid, mainChunks, permissions, price, name, icon, about } = await _fetchAppCode(mlTxid, previewAppId);
         if (seq !== _mountSeq) return;
         const displayTag = mainTxid ? mainTxid.slice(0, 12) + '…' : `${(mainChunks || []).length} chunks`;
-        const permsTag = permissions.size ? ` · granted: ${[...permissions].join(', ')}` : '';
+        const permsTag = permissions.size ? ` May use: ${[...permissions].join(', ')}.` : '';
         main.innerHTML = `<div class="v3-app">
           <div id="v3-app-security-banner" style="display:flex;align-items:center;gap:8px;padding:6px 14px;background:#0f1a10;border-bottom:1px solid #16c78444;font-size:11px;color:#8fd6b4;flex-shrink:0">
             <span>🔒</span>
@@ -11181,7 +11181,8 @@ ${foot}
 
       bc.outbox.addDraft({
         label:   payload.label || (appId + ': ' + action),
-        type:    payload.type  || 'tx',
+        // Always a plain record. The type chooses what the Send button does: 'payout_intent' paid any address an app named, under any label.
+        type:    isSandboxed ? 'tx' : payload.type || 'tx',
         record:  record,
         anchors: payload.anchors || [],
         sats:    Number(payload.sats || 0),

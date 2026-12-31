@@ -17,6 +17,7 @@
   // § 1.7) — the only values the ML manifest's optional `permissions` array
   // may contain. Keep this list, shell.js's BC_KNOWN_PERMISSIONS, and
   // MODULE_SPEC's permissions section all in sync.
+  const EVERY_APP = 'Every app can read the public chain, see your public address, put drafts into your Outbox (nothing is sent without you) and use the internet. It never sees your wallet key. Do not type keys or passwords into it.';
   const PERMISSION_DEFS = [
     { id: 'store',    label: 'Keep data between visits', desc: 'Up to 128 KB in this browser, seen by this app only (bc.store).' },
     { id: 'ws',       label: 'Live updates', desc: 'Hears at once about new records at the addresses it names (bc.ws.watchAnchor). Your messages stay out of reach.' },
@@ -37,324 +38,220 @@
   // BC_READ_ALLOWLIST (shell.js, "BC_READ_REQUEST allowlist") in sync —
   // that allowlist is the actual security boundary; this text must never
   // promise more than it enforces. Canonical source + FAQ: 1bitclaw.com/dev
-  const MODULE_SPEC = `# BitClaw V3 — Third-Party App Spec (Sandbox API v1)
+  const MODULE_SPEC = `# BitClaw V3: Third-Party App Spec (Sandbox API v1)
 
-⚠️ This is the contract for apps installed the way YOUR users will install
-yours: Build App → Publish → their Browse → Install. Your code then runs
-inside an iframe with sandbox="allow-scripts" and NO allow-same-origin — the
-browser itself guarantees it can't read this page's localStorage/cookies
-(that's where the wallet key lives), no matter what the code does. Everything
-below is what crosses that boundary. If another guide you found promises more
-(bc.ws, bc.store, bc.dns, bc.crypto, bc.mindmap...), that guide is describing
-BitClaw's own first-party modules, not apps installed through this tool.
-Full contract, FAQ, funding/onboarding: 1bitclaw.com/dev
+Your app is one JavaScript file. It runs in a closed frame (an iframe with sandbox="allow-scripts") on its own origin, both when somebody installs it and when they open its link. The wallet key, the cookies and the storage of this site stay out of its reach, whatever the code does. It talks to the site only through ctx.bitclaw, and this page lists all of it.
 
-## 1. Module registration (IIFE)
+The site's own modules have more: bc.dns, bc.crypto, bc.mindmap and so on. If a guide shows those, it is not about apps.
 
-Register ONE module. The name is free: 'main' is the usual choice, because your
-appId is only made when you publish.
+Prices, funding, the starter, types and examples: 1bitclaw.com/dev
 
-(function() {
-  'use strict';
-  let _ctx = null;
+## What an app can and cannot do
 
-  window.BitClawV2Modules = window.BitClawV2Modules || {};
-  window.BitClawV2Modules['my-module'] = {
-    meta: {
-      title: 'My App',
-      icon: '🚀',
-      color: '#7c3aed',       // accent color
-      version: '1.0.0',
-      description: 'Short description (max 200 chars)',
-    },
-    mount(container, ctx) {
-      _ctx = ctx;
-      container.innerHTML = '<div>Hello BitClaw</div>';
-      // ctx.bitclaw — Sandbox API v1 bridge, see section 2 below
-      // ctx.params  — URL sub-path segments: /v3/my-module/id → ['id']
-    },
-    unmount() {
-      _ctx = null;
-      // clean up event listeners, timers
-    },
-  };
+Always, without asking:
 
-  // OPTIONAL — MCP opt-in (infra/mcp/ui-capabilities.mjs). Two small literals
-  // let an assistant type into your form and press your buttons the way a
-  // person would: mcpFields maps a name to a CSS selector for a real input
-  // already in your markup, mcpActions maps a name to the real function your
-  // own onclick calls. Nothing new runs — the module's own code still builds
-  // the record. Only expose what stops at a reviewable Outbox draft; leave
-  // out anything that spends, deletes, or executes code immediately.
-  window.BitClawV2Modules['my-module'].mcpFields = {
-    title: '#my-title',
-    body: '#my-body',
-  };
-  window.BitClawV2Modules['my-module'].mcpActions = {
-    publish: '_myPublish',
-  };
-})();
+- Draw anything: HTML, CSS, canvas, WebGL, WebAssembly, Web Workers, sound after a tap.
+- Read the chain: the records at an address, any transaction, ready lists of the site (section 2).
+- Know the public address of the connected wallet.
+- Put a record into the person's Outbox. It is sent only when they press the button there.
+- Use the internet: fetch, WebSocket, scripts from a CDN. The frame has no origin, so the other server must answer with Access-Control-Allow-Origin: *. People are told about this when they install; say in your description what you send and where.
 
-## 2. Sandbox API v1 — what ctx.bitclaw actually gives you
+With a permission, which people see before they install (section 2):
 
-Base bridge — always on, no declaration needed (reads are proxied through the
-parent page, promise-based; writes always go through the user's Outbox):
+- store: remember up to 128 KB between visits.
+- ws: hear about new records at once.
+- navigate: open another page of this site.
+- nft: offer a picture as an NFT, with your fee if you set one.
 
-  ctx.bitclaw.v2data.fetchHistory(address)
-  ctx.bitclaw.v2data.fetchHistoryWithData(address, opts)   // history + decoded OP_RETURN in one round trip
-  ctx.bitclaw.v2data.fetchTx(txid)
-  ctx.bitclaw.v2data.fetchTxHex(txid)        // raw transaction as hex, or null: how to read an NFT's file back
-  ctx.bitclaw.util.addressFromHashtag(tag)   // fixed tags ONLY — see section 5
-  ctx.bitclaw.util.geoAnchor(hash4)          // collision-safe geo anchor (async)
-  ctx.bitclaw.util.dnsAnchor(name)           // collision-safe DNS anchor (async)
-  ctx.bitclaw.util.appAnchor(tag)            // collision-safe anchor scoped to YOUR app only (async)
-  // Always bound to your own installed appId — there's no way to pass a
-  // different scope, so you can't collide with (or write into) another app's
-  // anchor space, and it can't collide with yours across different tags either.
-  ctx.bitclaw.data.fetch(type, opts)
-  ctx.bitclaw.identity.getAddress()
-  ctx.bitclaw.wallet.getAddress()          // synchronous, cached at mount
-  ctx.bitclaw.wallet.isConnected()         // synchronous, cached at mount
+Never:
 
-  ctx.bitclaw.outbox.addDraft({ label, record, sats, meta })
-  // Queues a draft in the user's Outbox. NOTHING broadcasts until the user
-  // reviews and approves it there — your code never sees a private key.
+- See a private key, sign, or send a transaction.
+- Ask for a payment. A record carries 1 satoshi to each of its anchors and the network fee, nothing else. There are two ways to earn: a price for the app and a fee per NFT (section 3).
+- Deploy or call a contract, move a token or an NFT, buy in the Data Market. An app may read them (data.fetch, fetchTx) and, with navigate, open the page where the person does it: ctx.navigate('contracts'), ctx.navigate('datamarket').
+- Use localStorage, sessionStorage, IndexedDB or cookies: they throw SecurityError. Keep state in variables and save it with store.
+- Use alert, confirm, prompt, window.open, links to a new tab, downloads, fullscreen, the microphone, the camera or geolocation: the browser blocks them in this frame. Draw your own dialogs and show links as text to copy; document.execCommand('copy') works after a tap, navigator.clipboard does not.
+- Submit a form: the submit event never fires. Use a button with onclick.
+- Work while it is closed. For work in the background make an agent on the Run Agent page; its script reacts to records on the chain.
+- Be operated by the site's AI assistant: it does not see the fields and buttons inside the frame.
 
-Rate limit on reads: burst 30 requests, refills ~4/sec. Over the limit you get
-back { error: "Rate limit exceeded" } — back off, don't hammer it.
+## 1. One file, one module
 
-Permission-gated bridge — ONLY available if your ML manifest declares them in
-a top-level "permissions" array (see section 3). Calling these without the
-matching permission either rejects with an error (store) or is silently
-dropped (ws/navigate — those were already fire-and-forget for first-party
-modules too, there's no round trip to fail):
+Register ONE module. The name is free: 'main' is the usual choice, because your appId is only made when you publish.
 
-  "permissions": ["store"]
-    ctx.bitclaw.store.get(key)              → Promise<string|null>
-    ctx.bitclaw.store.set(key, value)       → Promise<true>
-    ctx.bitclaw.store.getJSON(key, fallback) → Promise<any>
-    ctx.bitclaw.store.setJSON(key, value)   → Promise<true>
-    ctx.bitclaw.store.remove(key)           → Promise<true>
-    // 128KB total per app, namespaced so no other app can read or clobber
-    // your keys. NOTE: async here (unlike first-party bc.store, which is
-    // synchronous) — it goes over postMessage. Freed automatically on
-    // uninstall.
+    (function() {
+      'use strict';
 
-  "permissions": ["ws"]
-    ctx.bitclaw.ws.watchAnchor(bsvAddress, cb)   // cb(event) on 0-conf + confirmed
-    ctx.bitclaw.ws.unwatchAnchor(bsvAddress)
-    // Anchor events only — NOT the full first-party bc.ws (no personal addr:
-    // inbox, no board: channels, no sub/onMsg/send). Max 5 anchors watched at
-    // once per mounted instance.
+      window.BitClawV2Modules = window.BitClawV2Modules || {};
+      window.BitClawV2Modules['main'] = {
+        meta: {
+          title: 'My App',
+          icon: '🚀',
+          color: '#7c3aed',       // accent color
+          version: '1.0.0',
+          description: 'Short description (max 200 chars)',
+          permissions: ['store'], // ticks the boxes on the Create page for you
+        },
+        mount(root, ctx) {
+          let n = 0;
+          root.innerHTML = '<button id="b">0</button>';
+          const b = root.querySelector('#b'), show = () => { b.textContent = n; };
+          const { store } = ctx.bitclaw;
+          b.onclick = () => { n++; show(); store.setJSON('n', n).catch(() => {}); };
+          store.getJSON('n', 0).then(v => { n = v || 0; show(); }).catch(() => {});
+          // ctx.params: what follows your app's address, /a/<appId>/x/y → ['x', 'y']
+        },
+        unmount() {
+          // stop timers, sound and listeners
+        },
+      };
+    })();
 
-  "permissions": ["navigate"]
-    ctx.navigate(page, params)   // send the user to another BitClaw page —
-                                  // validated against the real route list,
-                                  // your app's iframe is torn down like any
-                                  // other navigation
-    ctx.setParams(params)        // update your OWN app's URL params (only
-                                  // takes effect while your app is still the
-                                  // active route)
+## 2. ctx.bitclaw, everything there is
 
-  "permissions": ["nft"]
-    ctx.bitclaw.nft.mint({ name, contentType, dataB64 })  → Promise<{ id }>
-    // One picture → one 1Sat NFT. Queued in the user's Outbox, where they see
-    // the picture; nothing exists until they send it, and it always comes to
-    // their own wallet: there is no field for an owner or a payment. Your fee is
-    // mintFee in the manifest (section 3); the shell adds it to the draft.
-    // image/png, jpeg, gif or webp, up to 95 KB. At most 5 waiting at once.
-    // The NFT's page then links back to your app: /a/<appId>/<txid>_0, which
-    // is ctx.params[0] in mount().
-    ctx.bitclaw.nft.status(id)   → Promise<{ status, txid } | null>
-    // For your own drafts only. txid appears once it is sent, the NFT is
-    // <txid>_0. With it comes link: the address that opens your app with this
-    // NFT, 1bitclaw.com/d/<your name>/<txid> when your DNS name leads to the
-    // app, else /a/<appId>/<txid>. null = the user removed the draft.
-    ctx.bitclaw.nft.fee()        → Promise<{ cents, sats }>
-    // Your fee per NFT at today's rate, to show on the button. Zeros = no fee,
-    // or the user is the author.
+Always on. Reads go through the page and return promises:
 
-  Sound: a link opens your app without a touch, and browsers start audio only
-  after one. Try AudioContext.resume(); if state is not 'running', ask for a tap.
+    v2data.fetchHistory(address)
+    v2data.fetchHistoryWithData(address)  // history + the text of the records, in one call
+    v2data.fetchTx(txid)
+    v2data.fetchTxHex(txid)               // as hex, or null: how to read an NFT's file back
+    data.fetch(kind)                      // a ready list of the site, or null
+      // kinds: 'apps', 'profiles', 'market', 'taskboard', 'social', 'agents', 'dns', 'ordinals',
+      // 'nft', 'datamarket', 'contracts', 'workflows', 'games'. The shape differs by kind.
+    identity.getAddress()
+    wallet.getAddress()                   // these two answer at once, not with a promise
+    wallet.isConnected()
 
-Still no-op / unavailable, permission or not:
-  ctx.eventBus                        no-ops (logs one console.warn)
-  window.localStorage / cookies       throws SecurityError (opaque origin —
-                                      this is the whole point of the sandbox)
+Anchors, the addresses where records are found (section 5):
 
-Declaring a permission you don't use is harmless but pointless — it just
-shows up in the Install confirmation dialog users see before installing,
-so only ask for what you actually need.
+    util.addressFromHashtag(tag)   // fixed public tags ONLY
+    util.appAnchor(tag)            // belongs to YOUR app; other apps cannot collide with it
+    util.tagAnchor(tag)            // one for everybody who writes about #tag
+    util.tagGeoAnchor(tag, geo4)   // the same, for one district (first 4 characters of a geohash)
+    util.geoAnchor(geo4)
+    util.dnsAnchor(name)
 
-## 3. ML Manifest + Publishing to app lists
+Writing. Nothing is sent until the person approves it in the Outbox, and your code does not hear about it: look for the record on the chain.
 
-ML|<appId>|1|1|<JSON>
+    outbox.addDraft({ label, record, anchors })
+    // label:   what the person reads on the card
+    // record:  your text, for example 'MYAPP|score|100'
+    // anchors: ['#TAG'] or addresses from util.*Anchor, 1 satoshi each
+
+Limit on reads: 30 at once, then about 4 a second. Over it you get an error "Rate limit exceeded": wait and try again.
+
+Permissions. Without the permission in the manifest, store and nft answer with an error; ws and navigate do nothing.
+
+    "permissions": ["store"]                 // all return promises
+      store.get(key)                         // string or null
+      store.set(key, value)
+      store.getJSON(key, fallback)
+      store.setJSON(key, value)
+      store.remove(key)
+      // 128 KB for the whole app, in this browser only, erased on uninstall.
+
+    "permissions": ["ws"]
+      ws.watchAnchor(address, cb)            // cb(event) for a new record, before and after its block
+      ws.unwatchAnchor(address)
+      // 5 anchors at most. No messages between people: only records on the chain.
+
+    "permissions": ["navigate"]
+      ctx.navigate(page, params)             // another page of this site; your app is closed
+      ctx.setParams(params)                  // change the address of your own app
+
+    "permissions": ["nft"]
+      nft.mint({ name, contentType, dataB64 })   // → { id }
+      // One picture, one 1Sat NFT: image/png, jpeg, gif or webp, up to 95 KB, 5 waiting at most.
+      // The person sees the picture in the Outbox. It always comes to their own wallet: there is
+      // no field for an owner or a payment. The site adds your fee (mintFee, section 3).
+      nft.status(id)                             // → { status, txid, link } or null if removed
+      // txid appears once it is sent, the NFT is <txid>_0. link opens your app with it:
+      // 1bitclaw.com/d/<your name>/<txid>, or /a/<appId>/<txid>; that is ctx.params[0].
+      nft.fee()                                  // → { cents, sats }, your fee at today's rate
+      // Zeros mean no fee, or that the person is you.
+
+Sound: a link opens your app without a tap, and browsers start sound only after one. Try AudioContext.resume(); if state is not 'running', ask for a tap.
+
+Errors: an uncaught error is shown to the person above your app instead of an empty frame, and on the Create page after Run.
+
+Ask only for the permissions you use. ctx.eventBus is there but does nothing.
+
+## 3. The manifest, and how you earn
+
+The Create page writes this record for you:
+
+    ML|<appId>|1|1|<JSON>
 
 Required:
-  name         string   Display name (3-50 chars)
-  icon         string   Single emoji
-  main         txid     CD record with the main JS module
+
+    name         3 to 50 characters
+    icon         one emoji
+    main         txid of the code (mainChunks: [txid, …] when it is over 90 KB)
 
 Optional:
-  description  string   (max 200 chars)
-  version      string   semver "1.2.0"
-  color        hex      "#7c3aed"
-  category     string   tools|finance|social|games|education|market|productivity|developer|other
-  authorPfId   pfId     pf_<id> — must match your profile
-  dnsName      string   registered DNS name pointing to this app
-  deepLinks    object   { base, params[], example }
-  requiresWallet bool
-  module       string   Name to register in window.BitClawV2Modules (used by shell dynamic loader)
-  requires     string[] Builtin modules to preload: ['mindmap','taskboard','dns',...]
-                        liquid_fast uses this for smart preload when /d/<name> opens your app
-  permissions  string[] Subset of ["store","ws","navigate","nft"] — see section 2. Absence
-                        (or an old manifest published before this existed) = base
-                        bridge only. Shown to users in the Install confirmation
-                        dialog before they install, so only declare what you use.
-  mintFee      object   { cents: 1 } — your fee for every NFT made in the app
-                        (permission "nft"): whole US cents, 1 to 50, paid by the
-                        same transaction straight to the address that signed the
-                        manifest. The rate is the site's signed quote; the user
-                        sees the amount in the Outbox. You pay nothing yourself.
-  price        object   { sats: 100 } — asked once, paid straight to the address
-                        that signed the manifest; the site takes nothing. Without
-                        a payment the shell shows a card with the price instead of
-                        the app, after a free look of 5 minutes. All later versions
-                        are included. This is a door, not a lock: the code of an
-                        app is public on the chain.
 
-TX outputs to appear in Browse list:
-  [0] OP_RETURN ML|<appId>|1|1|<JSON>   (0 sat)
-  [1] addressFromHashtag('#APPS')        (1 sat)  ← registration
-  [2] addressFromHashtag('#cat_tools')   (1 sat)  ← category (optional)
-  [3] change
+    description  up to 200 characters
+    version      "1.2.0"
+    color        "#7c3aed"
+    category     tools, finance, social, games, education, market, productivity, developer, other
+    dnsName      a name you registered: 1bitclaw.com/d/<name> opens the app
+    authorPfId   your profile, pf_…
+    permissions  a part of ["store", "ws", "navigate", "nft"]
+    price        { "sats": 100 }: paid once, straight to the address that signed the
+                 manifest. Before that anybody may use the app for 5 minutes. Later versions
+                 are included. A door, not a lock: the code of every app is public.
+    mintFee      { "cents": 1 }: your fee for every NFT made in the app, whole US cents,
+                 1 to 50. Needs the permission nft. The same transaction pays it straight to
+                 the address that signed the manifest. The person sees it in the Outbox.
+                 You pay nothing in your own app.
 
-Build App scans #APPS history → parses ML| records → Browse tab.
-WOC confirmation time: ~10 min. After confirming, appears in Browse.
-(There is also a 0-conf fast path: Browse watches #APPS over UMS, so your app
-usually shows a "🆕 just published" card within seconds of broadcast.)
+The site takes nothing from either.
 
-Identity & updates (anti-hijack):
-- The address that SIGNED the first record of an appId owns it (proven by the
-  coin the record spends; the authorAddr text inside is not trusted). Records
-  for the same appId signed by anybody else are dropped by the apps indexer
-  and by clients alike, and shown as a "⚠ contested" badge.
-- To ship an update: re-publish the SAME appId from the SAME wallet with
-  a new main/mainChunks + version. Users who installed your app get an
-  "⬆ Update available" badge in Build App → Installed and update in one
-  click. There is NO auto-update — users always confirm. The last 10
-  versions stay installable from the app's page.
+Who owns an app: the address that signed the first record of its appId. Records for the same appId signed by anybody else are dropped. To ship an update, publish again from the same wallet (My apps, Update). People get "Update available" and decide themselves; the last 10 versions can be installed from the app's page.
 
-## 4. Sidebar menu — user installs your app
+## 4. Where people find it
 
-After publishing ML manifest to #APPS:
-1. Any user opens Build App → Browse → finds your app
-2. Clicks Install → stored in bc.settings.installed_apps (localStorage + EK on-chain sync)
-3. Sidebar shows: Apps section → [Tamagotchi][PixelPlot][MindMap] + YOUR APP ICON
-4. User clicks → shell loads your code (single TX or reassembled from mainChunks)
-   into a sandboxed iframe → mount(root, ctx) with the Sandbox API v1 ctx from
-   section 2 above — NOT full ctx.bitclaw. "Open App" never falls back to an
-   unsandboxed page, no matter how big your app is.
+- The list: 1bitclaw.com/build-app shows an app after its first block, usually in about 10 minutes. A person can report an app, and a person of ours may take it off the list. Nobody approves it beforehand.
+- The link: 1bitclaw.com/a/<appId>, or 1bitclaw.com/d/<name>. It works for people without a wallet and without installing, with an Install button above.
+- Deep links: /a/<appId>/item/42 gives ctx.params = ['item', '42'].
+- The sidebar: an installed app gets its own line there, with its icon and the first 14 characters of its name.
 
-app-{id} route → ctx.params available → deep links INTO your app work:
-  /a/<appId>/itemId  → ctx.params = ['itemId']
-The link works for people who have not installed your app too: it opens in the
-same sandbox, with an Install button above it.
-(ctx.navigate/setParams need the "navigate" permission — see section 2 —
-without it your app can only read its initial params on mount, not push the
-user to a different route.)
+## 5. Anchors
 
-The sidebar item shows: icon + name (first 14 chars).
-Builtins (tamagotchi, pixel, mindmap) are always shown; yours appears below them.
+A record is found by the address it pays 1 satoshi to. That address is made from a word.
 
-## 5. Anchors you can actually use
+util.addressFromHashtag(tag) is ONLY for the fixed public tags (#APPS, #MARKET, #cat_tools…). It is a short hash: for words you make up, about 22% of short ones collide with somebody else's.
 
-ctx.bitclaw.util.addressFromHashtag(tag) is safe ONLY for the small set of
-well-known, fixed public tags (#APPS, #cat_tools, #cat_finance, ...), the
-same ones publishing writes to. It uses one-level BIP32 derivation
-(djb2 hash) which collides ~22% of the time on short/dynamic strings, so
-NEVER invent your own dynamic tag with it (no '#geo_<hash>', no per-item
-'#item_<id>' via this call).
+For everything of your own use the others. They need no permission:
 
-For per-item / per-user / geo anchors, use the bridged two-level sha256
-derivation instead — no permission needed, these are part of the base bridge:
-  await ctx.bitclaw.util.geoAnchor(geo.slice(0,4))
-  await ctx.bitclaw.util.dnsAnchor('my-app')
-  await ctx.bitclaw.util.appAnchor('item_' + itemId)   // scoped to YOUR app only
+    const { util, outbox, v2data } = ctx.bitclaw;
+    const room = await util.appAnchor('room_' + id);
+    outbox.addDraft({ label: 'Say hello', record: 'MYAPP|hi|' + text, anchors: [room] });
+    const rows = await v2data.fetchHistoryWithData(room);   // rows[i].op_return
 
-Prefer appAnchor for anything purely internal to your own app (per-item, per-
-board, per-room feeds) — it's automatically namespaced to your installed appId,
-so you can reuse simple tags like 'item_42' without worrying about colliding
-with another app's anchors for the same tag.
+Everybody can write to any anchor. Check what you read, and never put it into innerHTML as it is.
 
-## 6. On-chain formats this tool writes for you
+## 6. Records on the chain
 
-  CD|<id>|1|1|<JS code>          — your module code (the Create page,
-                                    auto-chunked into multiple CD| TXs if >90KB,
-                                    manifest.mainChunks: [txid, ...])
-  ML|<id>|1|1|<JSON manifest>    — your app manifest (the Create page)
+Written for you by the Create page:
 
-Records OTHER users may write about your app (all on the per-app anchor
-#app_<first 12 chars of your ML txid> — read them with fetchHistoryWithData):
-  ATTEST|<appTxid>|<up/down>|<comment>|<ts>|<attesterAddr>
-                                 — community attestation, shown in your app's
-                                    detail view. Social signal only, never a gate.
-  APP_INSTALL|<appId>|<ts>       — anonymous install ping (queued as an optional
-                                    Outbox draft on install), counted into the
-                                    "⬇ N" installs figure in Browse.
-  ATP|...                        — paid boost records (see Boost button).
+    CD|<id>|1|1|<code>             the code; packed and cut into pieces of 90 KB when it is larger
+    ML|<appId>|1|1|<JSON>          the manifest
 
-Your own runtime code can still write ANY OP_RETURN string via
-ctx.bitclaw.outbox.addDraft({ record: '...' }) — the bridge doesn't validate
-record contents, only which read METHODS you can call. Without the "ws"
-permission, other apps/services can't reach you over UMS to react to your
-custom record types in realtime — they'd need to poll chain history instead.
-Most of BitClaw's other on-chain record types (WORKER_REG, DN|REG, MM_EDIT...)
-aren't things your sandboxed code can usefully act on regardless — they're
-for first-party modules that have the matching
-bc.* service to go with them.
+Written by other people about your app, at #app_<first 12 characters of your manifest's txid>:
 
-## 7. Deep links
+    ATTEST|<appTxid>|<up/down>|<comment>|<ts>|<address>    a public opinion
+    APP_INSTALL|<appId>|<ts>                               an install, if the person chose to send it
+    ATP2|…                                                 a boost: a higher place in the list
 
-/v3/app-my-module/itemId   → ctx.params = ['itemId']   (works)
-/v3/app-my-module/a/b      → ctx.params = ['a', 'b']    (works)
-ctx.navigate(...) from inside your app       (needs "navigate" permission, section 2)
+Your own app may write any text. Start it with a word of your own.
 
-Handle incoming params in mount():
-  mount(container, ctx) {
-    const [itemId] = ctx.params || [];
-    ...
-  }
+## 7. Before you publish
 
-## 8. DNS registration for your app (optional)
-
-This is something YOU do once, from the Create page, after you publish —
-Build App itself is a first-party module with real bc.dns, so it can call
-bc.dns.register('my-app', 'manifest', appTxid, 365) on your behalf. It is
-NOT something your deployed app's own sandboxed code can call for its users
-at runtime (no bc.dns bridge there). Once registered, 1bitclaw.com/d/my-app
-opens your app for anyone.
-
-## 9. Notes
-
-- Starter kit: 1bitclaw.com/dev/template.zip — module skeleton + a local
-  harness whose mock bridge mirrors THIS contract (same methods, same error
-  strings, same permission gating). TypeScript types: 1bitclaw.com/dev/bitclaw.d.ts.
-  Example apps with sources: 1bitclaw.com/dev (Tooling section).
-- Uncaught errors in your app are reported to the host page (window.onerror →
-  BC_APP_ERROR) and shown to the user as an "app crashed" banner instead of a
-  silently blank iframe — still ship your own try/catch UX for anything you
-  can handle gracefully.
-- Author validation: authorPfId must be in bc.profiles.list()
-- Large modules: auto-chunked at 90KB per TX (GZip + CD|id|total|index|payload)
-  — shell now assembles mainChunks in the sandboxed path, so size is not a
-  reason to lose sandboxing
-- Wallet modes (for the USER installing your app): WIF (local sign) or Yours
-  Wallet (external sign) — irrelevant to your sandboxed code, which never
-  sees a key either way
-- This spec, 1bitclaw.com/dev, and shell.js's BC_READ_ALLOWLIST should always
-  agree — if you find a mismatch, the allowlist in shell.js is the actual
-  ground truth; please report the doc drift
+- Press Run on the Create page: it is the same closed frame people get. What the app would put into the Outbox is shown under it, not sent.
+- Try it on a phone: the frame is as narrow as the screen.
+- One file: put pictures, fonts and libraries inside it. A CDN may be blocked or gone; the chain is not.
+- The code is public and stays forever. Never put a key or a password into it.
+- If this page and the site disagree, the site is right (BC_READ_ALLOWLIST in shell.js). Please tell us.
 `;
 
   const bc = () => _ctx?.bitclaw || window.__v3?.bc;
@@ -1312,7 +1209,6 @@ opens your app for anyone.
     if (!appId || !txid) return;
     const appMeta = (window.__v3ab_apps || []).find(a => (a.appId || a.id) === appId) || {};
     const perms = PERMISSION_DEFS.filter(p => Array.isArray(appMeta.permissions) && appMeta.permissions.includes(p.id));
-    if (!perms.length) { _doInstall(appId, txid, appMeta); return; }
 
     document.getElementById('v3ab-install-modal')?.remove();
     const wrap = document.createElement('div');
@@ -1321,7 +1217,8 @@ opens your app for anyone.
     wrap.innerHTML = `
       <div style="background:var(--c-bg2,#161b22);border:1px solid var(--c-border,#30363d);border-radius:12px;padding:22px;max-width:380px;width:100%">
         <div style="font-weight:700;font-size:15px;margin-bottom:4px">${_esc(appMeta.icon || '📦')} Install "${_esc(appMeta.name || appId)}"?</div>
-        <div style="font-size:12px;color:var(--c-text2,#8b949e);margin-bottom:14px">This app is requesting permissions beyond the base sandbox (chain reads + outbox drafts, always on):</div>
+        <div style="font-size:12px;color:var(--c-text2,#8b949e);margin-bottom:14px;line-height:1.5">${_esc(EVERY_APP)}</div>
+        ${perms.length ? '<div style="font-size:12px;color:var(--c-text2,#8b949e);margin-bottom:10px">This one also asks to:</div>' : ''}
         <div style="display:flex;flex-direction:column;gap:10px;margin-bottom:18px">
           ${perms.map(p => `<div style="font-size:12px"><b>${_esc(p.label)}</b><br><span style="color:var(--c-text3,#6b7280);font-size:11px">${_esc(p.desc)}</span></div>`).join('')}
         </div>
@@ -1624,6 +1521,7 @@ opens your app for anyone.
       const f = new RegExp('\\b' + k + '\\s*:\\s*([\'"`])((?:\\\\.|(?!\\1)[^\\\\])*)\\1').exec(src);
       if (f) out[k] = f[2].replace(/\\u\{([0-9a-f]+)\}/gi, (_, h) => String.fromCodePoint(parseInt(h, 16))).replace(/\\(['"`\\])/g, '$1');
     }
+    const p = /\bpermissions\s*:\s*\[([^\]]*)\]/.exec(src); if (p) out.permissions = PERMISSION_DEFS.map(d => d.id).filter(id => new RegExp(`['"\`]${id}['"\`]`).test(p[1]));
     return out;
   }
   const _registers = code => /BitClawV2Modules\s*(?:\[|\.)/.test(code || '');
@@ -1743,6 +1641,8 @@ opens your app for anyone.
     const m = _metaOf(code);
     for (const [k, v] of Object.entries({ name: m.title, icon: m.icon, desc: m.description, color: m.color, cat: CATEGORIES.includes(m.category) ? m.category : '' })) if (v && !_form[k]) _form[k] = v;
     if (m.version && !_form.appId) _form.ver = m.version;
+    // The code says which permissions it uses. Once per list: a box the person has cleared stays cleared while the list is the same.
+    const list = m.permissions?.join() || ''; if (list !== (_form.metaPerms || '')) { _form.metaPerms = list; if (list) _form.perms = PERMISSION_DEFS.map(d => d.id).filter(id => m.permissions.includes(id) || _form.perms.includes(id)); }
     _saveSoon();
   }
   let _statusSeq = 0;
@@ -1762,6 +1662,8 @@ opens your app for anyone.
   window.__v3dc_onCodeChange = code => {
     const before = _form.name; _setCode(code); _codeStatus();
     if (_form.name !== before) for (const [id, k] of [['v3ab-name', 'name'], ['v3ab-icon', 'icon'], ['v3ab-desc', 'desc'], ['v3ab-cat', 'cat'], ['v3ab-color', 'color'], ['v3ab-ver', 'ver']]) if ($(id)) $(id).value = _form[k];
+    for (const d of PERMISSION_DEFS) { const box = $('v3ab-perm-' + d.id); if (box) box.checked = _form.perms.includes(d.id); }
+    const fee = $('v3ab-fee-row'); if (fee) fee.hidden = !_form.perms.includes('nft');
     window.__v3ab_previewML();
   };
 
@@ -2277,41 +2179,49 @@ opens your app for anyone.
   }
 
   // ── Spec tab ──────────────────────────────────────────────────────────────
+  // The markup of MODULE_SPEC: "# ", "## ", "- ", and code = lines indented by four spaces. gen-dev-portal.mjs runs this very function
+  // for 1bitclaw.com/dev, so it must not use anything outside itself.
+  function _specHtml(text) {
+    const esc = t => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    const words = t => esc(t).replace(/(^|[\s(])((?:ctx|util|data|store|nft|ws|window|document|navigator)\.[A-Za-z_*.]+(?:\([^()]*\))?|1bitclaw\.com\/[a-z-]+)/g, (_, a, w) => a + (/^1bitclaw/.test(w) ? `<a href="https://${w}" target="_blank" rel="noopener">${w}</a>` : `<code>${w}</code>`));
+    const out = [], lines = text.trim().split('\n'); let list = 0;
+    for (let i = 0; i < lines.length; i++) {
+      const l = lines[i]; if (!l.trim()) continue;
+      const item = l.startsWith('- '); if (!item && list) { out.push('</ul>'); list = 0; }
+      if (l.startsWith('    ')) {
+        const code = []; while (i < lines.length && (lines[i].startsWith('    ') || (!lines[i].trim() && (lines[i + 1] || '').startsWith('    ')))) code.push(lines[i++].slice(4)); i--;
+        out.push(`<pre>${esc(code.join('\n'))}</pre>`);
+      } else if (l.startsWith('## ')) out.push(`<h3>${esc(l.slice(3))}</h3>`);
+      else if (l.startsWith('# ')) out.push(`<h2>${esc(l.slice(2))}</h2>`);
+      else if (item) { if (!list) out.push('<ul>'); list = 1; out.push(`<li>${words(l.slice(2))}</li>`); }
+      else out.push(`<p>${words(l)}</p>`);
+    }
+    return out.join('') + (list ? '</ul>' : '');
+  }
   function _renderSpec() {
     const c = $('v3ab-content');
     if (!c) return;
-    // Convert spec text to readable HTML — headings, code, lists
-    const html = MODULE_SPEC
-      .replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')
-      .replace(/^# (.+)$/gm, '<h2 style="font-size:15px;font-weight:700;color:var(--c-text);margin:16px 0 8px">$1</h2>')
-      .replace(/^## (.+)$/gm, '<h3 style="font-size:13px;font-weight:600;color:var(--c-accent);margin:12px 0 6px">$1</h3>')
-      .replace(/^  ([a-zA-Z_]+)\s+(string|txid|pfId|hex|bool|object|address)\s+(.+)$/gm,
-        '<div style="display:flex;gap:8px;font-size:12px;margin-bottom:4px;padding:3px 0;border-bottom:1px solid var(--c-border)">' +
-        '<code style="color:var(--c-accent);min-width:110px">$1</code>' +
-        '<span style="color:var(--c-text3);min-width:60px">$2</span>' +
-        '<span style="color:var(--c-text2)">$3</span></div>')
-      .replace(/`([^`]+)`/g, '<code style="background:var(--c-bg3);border:1px solid var(--c-border);border-radius:4px;padding:1px 5px;font-size:11px;font-family:monospace;color:var(--c-text)">$1</code>')
-      .replace(/^(window\.|\/v3|\/|#[A-Z]|\bDN\||\bML\||\bctx\.|bc\.)(.+)$/gm,
-        '<div style="font-family:monospace;font-size:11px;color:var(--c-text2);padding:2px 8px;background:var(--c-bg3);border-radius:3px;margin:2px 0">$1$2</div>')
-      .replace(/\n\n/g, '<br>')
-      .replace(/\n/g, '<br>');
+    const html = _specHtml(MODULE_SPEC);
 
     c.innerHTML = `
-      <div style="max-width:680px">
+      <style>
+        .v3ab-spec { background:var(--c-bg2); border:1px solid var(--c-border); border-radius:10px; padding:4px 20px 18px; font-size:14px; line-height:1.6; color:var(--c-text2); overflow-wrap:anywhere }
+        .v3ab-spec h2 { font-size:18px; color:var(--c-text); margin:16px 0 10px } .v3ab-spec h3 { font-size:15px; color:var(--c-accent); margin:26px 0 8px } .v3ab-spec p { margin:8px 0 } .v3ab-spec ul { margin:8px 0; padding-left:20px } .v3ab-spec li { margin:5px 0 } .v3ab-spec a { color:var(--c-accent) }
+        .v3ab-spec pre { background:var(--c-bg3); border-radius:8px; padding:12px 14px; margin:10px 0; font:12px/1.55 ui-monospace,Menlo,monospace; color:var(--c-text); overflow-x:auto; white-space:pre } .v3ab-spec code { background:var(--c-bg3); border-radius:4px; padding:1px 5px; font:12px ui-monospace,Menlo,monospace; color:var(--c-text) }
+      </style>
+      <div style="max-width:760px">
         <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
-          <span style="font-size:11px;color:var(--c-text3)">Technical requirements embedded in module · accessible via <code style="font-size:10px">meta.spec</code></span>
+          <span style="font-size:12px;color:var(--c-text3)">Everything an app gets from this site</span>
           <button class="v3ab-btn v3ab-btn--ghost" onclick="navigator.clipboard?.writeText?.(window.BitClawV2Modules?.['build-app']?.meta?.spec||'');this.textContent='✓ Copied';setTimeout(()=>this.textContent='📋 Copy Spec',1500)" style="font-size:11px">
             📋 Copy Spec
           </button>
         </div>
         <div style="margin-bottom:14px;display:flex;gap:14px;flex-wrap:wrap">
-          <a href="/dev" target="_blank" rel="noopener" style="font-size:11px;color:var(--c-accent);text-decoration:none">🌐 Full dev portal (1bitclaw.com/dev) — this same spec plus funding &amp; deploy-cost guide ↗</a>
-          <a href="/dev/template.zip" download style="font-size:11px;color:var(--c-accent);text-decoration:none">📦 Download starter (skeleton + mock-bridge harness) ↓</a>
-          <a href="/dev/bitclaw.d.ts" download style="font-size:11px;color:var(--c-accent);text-decoration:none">🧩 bitclaw.d.ts ↓</a>
+          <a href="/dev" target="_blank" rel="noopener" style="font-size:11px;color:var(--c-accent);text-decoration:none">🌐 Developer portal: this page, prices and funding ↗</a>
+          <a href="/dev/template.zip" download style="font-size:11px;color:var(--c-accent);text-decoration:none">📦 Starter to work on your computer ↓</a>
+          <a href="/dev/bitclaw.d.ts" download style="font-size:11px;color:var(--c-accent);text-decoration:none">🧩 Types for your editor ↓</a>
         </div>
-        <div style="background:var(--c-bg2);border:1px solid var(--c-border);border-radius:10px;padding:18px;font-size:12px;line-height:1.6;color:var(--c-text2)">
-          ${html}
-        </div>
+        <div class="v3ab-spec">${html}</div>
       </div>`;
   }
 
@@ -2392,13 +2302,12 @@ opens your app for anyone.
   };
 
   // MCP opt-in (infra/mcp/ui-capabilities.mjs, round-6). This block used to sit
-  // INSIDE the MODULE_SPEC template string a few hundred lines up, next to the
-  // 'my-module' tutorial — so the server-side extractor (a regex over the file)
+  // INSIDE the MODULE_SPEC template string a few hundred lines up — so the server-side extractor (a regex over the file)
   // found it and advertised build-app in list_ui_capabilities, while the
   // browser never assigned it and applyModuleField answered every set_field
   // with "unknown field". The one module the catalog claimed you could drive
   // was the one you could not. Real code now, next to the registration it
-  // belongs to; the spec keeps a generic 'my-module' example.
+  // belongs to. The spec does not mention it: an app in the frame is out of the assistant's reach.
   //
   // Everything stops at Outbox drafts. The Create page holds all fields; openPublishForm and openDeployTab both open it. queuePublish with
   // `code` filled and `mainModule` empty publishes the whole app: code first, its description by itself once the code is sent.
