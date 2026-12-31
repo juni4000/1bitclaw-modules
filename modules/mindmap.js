@@ -4066,14 +4066,40 @@
     if (brd.nodes.some(n => n.id === nodeId)) return nodeId;
     try { return JSON.parse(decodeURIComponent(escape(atob(b64)))).parentId || nodeId; } catch { return nodeId; }
   }
-  // F2: signer of the tx carrying exactly this record (raw hex — works at 0-conf).
+  // F2: signer of the tx carrying exactly this record (raw hex — works at 0-conf). Throws when the bytes could not be read.
   const _editHex = {};
-  async function _editSigner(txid, rec) {
+  async function _signerOf(txid, rec) {
+    const hex = _editHex[txid] || (_editHex[txid] = await S.bc.v2data.fetchTxHex?.(txid).catch(() => null) || (await S.bc.v2data.fetchBulkHex([txid]))[txid]);
+    if (!hex) throw new Error('unread');
+    const p = await S.bc.txEnvelope.parse({ rawtx: hex });
+    return p && p.ok && (!p.txid || p.txid === txid) && p.records.some(r => r.record === rec) ? await S.bc.txEnvelope.provenSender(hex) : null;
+  }
+  const _editSigner = (txid, rec) => _signerOf(txid, rec).catch(() => null);
+
+  /* Reading an anchor. fetchHistory goes from old to new, and an unconfirmed row (height 0) is the newest of all. Until 2026-12-31 the
+   * readers of edits, grants and campaigns took the FIRST rows, so on a long anchor nothing new was ever seen, a withdrawn access
+   * included; and edits and grants were decoded with Buffer, which a browser does not have: in a real tab they were never seen at all. */
+  function _newestRows(history, n) { // newest first
+    const age = r => (r?.height > 0 ? r.height : Infinity);
+    return [...(history || [])].sort((a, b) => (age(a) === age(b) ? 0 : age(b) - age(a))).slice(0, n);
+  }
+  async function _pool(list, fn, width = 6) {
+    const out = new Array(list.length); let next = 0;
+    await Promise.all(Array.from({ length: Math.min(width, list.length) }, async () => { while (next < list.length) { const i = next++; out[i] = await fn(list[i]); } }));
+    return out;
+  }
+  // → { txid, time, records: ['MM_EDIT|…'] }, or { txid, unread: true } when no service gave the transaction just now.
+  async function _readRow(row) {
+    const txid = row.tx_hash || row.txid || '';
     try {
-      const hex = _editHex[txid] || (_editHex[txid] = (await S.bc.v2data.fetchBulkHex([txid]))[txid]);
-      const p = hex && await S.bc.txEnvelope.parse({ rawtx: hex });
-      return p && p.ok && p.records.some(r => r.record === rec) ? await S.bc.txEnvelope.provenSender(hex) : null;
-    } catch { return null; }
+      if (S.bc.txRecords) { const r = await S.bc.txRecords(txid); return { txid, time: r.time || row.time || 0, records: r.records }; }
+      const tx = await S.bc.v2data.fetchTx(txid);
+      if (tx) return { txid, time: tx.time || row.time || 0, records: (tx.vout || []).map(o => {
+        const asm = o?.scriptPubKey?.asm || '', hex = asm.includes('OP_RETURN') && asm.split(/\s+/).find(x => /^[0-9a-f]{10,}$/i.test(x));
+        return hex ? new TextDecoder().decode(Uint8Array.from(hex.match(/../g), x => parseInt(x, 16))) : '';
+      }).filter(Boolean) };
+    } catch {}
+    return { txid, unread: true };
   }
 
   function _addrColor(addr) {
@@ -4122,10 +4148,10 @@
   // Effective access list = snapshot's embedded accessList ∪ live chain-scanned EK_GRANT facts. (archive §159)
   function _effectiveAccessList(brd) {
     if (!brd) return [];
-    const chain = _loadCachedGrants(brd.id)?.grants || [];
-    if (!chain.length) return brd.accessList || [];
+    const seen = _loadCachedGrants(brd.id), chain = seen?.grants || [], gone = new Set(seen?.revoked || []);
+    if (!chain.length && !gone.size) return brd.accessList || [];
     const byKey = new Map();
-    for (const g of (brd.accessList || [])) byKey.set(g.addr + '::' + (g.scope || `mindmap:${brd.id}`), g);
+    for (const g of (brd.accessList || [])) { const k = g.addr + '::' + (g.scope || `mindmap:${brd.id}`); if (!gone.has(k)) byKey.set(k, g); }   // a published list may be older than the revoke
     for (const g of chain) byKey.set(g.addr + '::' + g.scope, g); // chain entries win — independently verified
     return Array.from(byKey.values());
   }
@@ -4134,7 +4160,8 @@
   function _canWrite(brd, nodeId, who) {
     const addr = who || _myAddr();
     if (!brd) return false;
-    if (!brd.ownerAddr || brd.ownerAddr === addr) return true;
+    if (brd.ownerAddr === addr && addr) return true;
+    if (!brd.ownerAddr) return !who || who === _myAddr();   // a board made without a wallet is this browser's own: nobody else's edit goes in
     const now = Math.floor(Date.now()/1000);
     for (const g of _effectiveAccessList(brd)) {
       if (g.addr !== addr) continue;
@@ -4261,49 +4288,37 @@
     if (!anchor || !S.bc?.v2data?.fetchHistory) return;
     const replayCandidates = [];
     try {
-      const history = await S.bc.v2data.fetchHistory(anchor);
-      const seen = new Set();
-      for (const row of (history||[]).slice(0,60)) {
-        const txid = row.txid || row.tx_hash || '';
-        if (seen.has(txid)) continue;
-        seen.add(txid);
-        try {
-          const tx = await S.bc.v2data.fetchTx(txid);
-          if (!tx) continue;
-          for (const vo of (tx.vout||[])) {
-            const asm = vo?.scriptPubKey?.asm || '';
-            if (!asm.includes('OP_RETURN')) continue;
-            const parts = asm.split(/\s+/);
-            const hexPart = parts.find(p=>/^[0-9a-fA-F]{10,}$/.test(p));
-            if (!hexPart) continue;
-            let text = '';
-            try { text = Buffer.from(hexPart,'hex').toString('utf8'); } catch {}
-            if (!text.startsWith('MM_EDIT|')) continue;
-            const f = text.split('|');
-            // MM_EDIT|boardId|nodeId|editorAddr|changeType|ts|b64(nodeData)?
-            const [,bId,nodeId,editorAddr,changeType,tsStr] = f;
-            if (bId !== boardId || !nodeId || !editorAddr) continue;
-            const who = await _editSigner(txid, text);   // F2: only writers' edits count
-            const brdE = S.boards.find(b => b.id === boardId);
-            if (!who || !brdE || !_canWrite(brdE, _editScope(brdE, nodeId, f[6]), who)) continue;
-            if (!_editHistory[boardId]) _editHistory[boardId] = {};
-            if (!_editHistory[boardId][nodeId]) _editHistory[boardId][nodeId] = [];
-            const ts = parseInt(tsStr)||row.time||0;
-            const entry = { editorAddr: who, changeType:changeType||'updated', ts, txid };
-            const exists = _editHistory[boardId][nodeId].some(e=>e.txid===txid);
-            if (!exists) _editHistory[boardId][nodeId].push(entry);
-            // Recommendation #2: collect replayable deltas (data carried in f[6]) so fresh
-            // viewers see node changes that postdate the last published MM| snapshot, without
-            // requiring the owner to republish the whole board.
-            if (f[6]) {
-              let data = null;
-              try { data = JSON.parse(decodeURIComponent(escape(atob(f[6])))); } catch {}
-              if (data || changeType === 'deleted') {
-                replayCandidates.push({ nodeId, changeType: changeType||'updated', ts, data, txid });
-              }
-            }
+      const rows = _newestRows(await S.bc.v2data.fetchHistory(anchor), 300);
+      const brd0 = S.boards.find(b => b.id === boardId), applied = brd0 ? _replayBaseline(brd0) : 0;
+      const known = new Set(Object.values(_editHistory[boardId] || {}).flat().filter(e => e.txid && e.ts <= applied).map(e => e.txid));
+      // The newest 60 say who touched what; further back only while there are edits this board does not have yet.
+      for (let i = 0, more = true; i < rows.length && more; i += 30) {
+        const read = await _pool(rows.slice(i, i + 30).filter(r => !known.has(r.txid || r.tx_hash)), async (row) => {
+          const r = await _readRow(row), text = (r.records || []).find(x => x.startsWith(`MM_EDIT|${boardId}|`));
+          return text ? { txid: r.txid, text, time: r.time, who: await _editSigner(r.txid, text) } : null;   // F2: only writers' edits count
+        });
+        more = i < 30;
+        for (const { txid, text, time, who } of read.filter(Boolean)) {
+          // MM_EDIT|boardId|nodeId|editorAddr|changeType|ts|b64(nodeData)?
+          const f = text.split('|'), [, , nodeId, editorAddr, changeType, tsStr] = f;
+          if (!nodeId || !editorAddr) continue;
+          const brdE = S.boards.find(b => b.id === boardId);
+          if (!who || !brdE || !_canWrite(brdE, _editScope(brdE, nodeId, f[6]), who)) continue;
+          if (!_editHistory[boardId]) _editHistory[boardId] = {};
+          const list = _editHistory[boardId][nodeId] || (_editHistory[boardId][nodeId] = []);
+          const ts = parseInt(tsStr) || time || 0;
+          if (ts > applied) more = true;
+          const mine = list.find(e => e.txid === txid || (!e.txid && e.ts === ts && e.editorAddr === who));
+          if (mine) mine.txid = txid; else list.push({ editorAddr: who, changeType: changeType || 'updated', ts, txid });
+          // Recommendation #2: collect replayable deltas (data carried in f[6]) so fresh
+          // viewers see node changes that postdate the last published MM| snapshot, without
+          // requiring the owner to republish the whole board.
+          if (f[6] || changeType === 'deleted') {
+            let data = null;
+            if (f[6]) { try { data = JSON.parse(decodeURIComponent(escape(atob(f[6])))); } catch {} }
+            if (data || changeType === 'deleted') replayCandidates.push({ nodeId, changeType: changeType || 'updated', ts, data, txid });
           }
-        } catch {}
+        }
       }
       // Sort by ts desc
       for (const nid of Object.keys(_editHistory[boardId]||{})) {
@@ -4332,12 +4347,14 @@
     try { localStorage.setItem(_REPLAY_KEY(boardId), String(ts)); } catch {}
   }
 
+  // Edits up to this moment are already in the board: replayed before, or baked into the published snapshot.
+  const _replayBaseline = brd => Math.max(_replayWatermark(brd.id), Math.floor((brd.updatedAt || 0) / 1000));
+
   function _replayEditDeltas(boardId, candidates) {
     if (!candidates || !candidates.length) return;
     const brd = S.boards.find(b => b.id === boardId);
     if (!brd) return;
-    // Baseline: don't replay deltas already baked into the published snapshot.
-    const baseline = Math.max(_replayWatermark(boardId), Math.floor((brd.updatedAt||0)/1000));
+    const baseline = _replayBaseline(brd);
     const fresh = candidates.filter(c => c.ts > baseline && c.ts < Date.now()/1000 + 600).sort((a,b) => a.ts - b.ts);
     if (!fresh.length) return;
     let touched = false;
@@ -4368,7 +4385,8 @@
   // don't make them depend on the owner re-baking accessList into a republished MM| snapshot.
   // We scan the per-board grant anchor, verify authorship (sender pubkey → must equal ownerAddr),
   // and cache a resolved live accessList that _canWrite() consults ahead of the snapshot's own list.
-  const _chainGrants = {}; // boardId -> { grants:[{addr, mode, scope, expiresAt, grantTxid, ts}], scannedAt, complete }
+  // facts = what the owner signed, kept for good; the last fact about (addr, scope) decides: grants are open, revoked are closed.
+  const _chainGrants = {}; // boardId -> { owner, facts, grants:[{addr, mode, scope, expiresAt, grantTxid, ts}], revoked:['addr::scope'], scannedAt, complete }
   const _GRANTS_KEY = boardId => 'bc_v3_mm_grants_' + boardId;
   // N-13 — TTL + completeness for the grant cache: no age check meant a
   // revoked grant cached before the revoke landed was trusted forever.
@@ -4396,66 +4414,39 @@
     if (!boardId || !ownerAddr) return (_chainGrants[boardId] || {}).grants || [];
     const anchor = _grantAnchor(boardId);
     if (!anchor || !S.bc?.v2data?.fetchHistory) return (_chainGrants[boardId] || {}).grants || [];
-    let complete = true;
     try {
-      const history = await S.bc.v2data.fetchHistory(anchor);
-      const grants = [];     // { addr, mode, scope, expiresAt, grantTxid, ts }
-      const revokes = [];    // { addr, scope, ts }
-      const seen = new Set();
-      for (const row of (history || []).slice(0, 80)) {
-        const txid = row.txid || row.tx_hash || '';
-        if (!txid || seen.has(txid)) continue;
-        seen.add(txid);
-        let tx;
-        // A failed fetch could have been hiding an EK_REVOKE; mark incomplete.
-        try { tx = await S.bc.v2data.fetchTx(txid); } catch { complete = false; continue; }
-        if (!tx) continue;
-        // Authorship check: only the board owner's signature counts. Anyone can broadcast
-        // an EK_GRANT|... record naming themselves — the anchor alone proves nothing.
-        let sender; try { sender = await _txSenderAddr(tx); } catch { complete = false; continue; }
-        if (sender !== ownerAddr) continue;
-        for (const vo of (tx.vout || [])) {
-          const asm = vo?.scriptPubKey?.asm || '';
-          if (!asm.includes('OP_RETURN')) continue;
-          const parts = asm.split(/\s+/);
-          const hexPart = parts.find(p => /^[0-9a-fA-F]{10,}$/.test(p));
-          if (!hexPart) continue;
-          let text = '';
-          try { text = Buffer.from(hexPart, 'hex').toString('utf8'); } catch {}
-          if (text.startsWith('EK_GRANT|')) {
-            // EK_GRANT|id|scope|granteeAddr|expiresAt|mode[|wrappedKeyHex]
-            const f = text.split('|');
-            const [, , scope, granteeAddr, expStr, mode] = f;
-            if (!scope || !granteeAddr || !scope.startsWith(`mindmap:${boardId}`)) continue;
-            grants.push({
-              addr: granteeAddr, mode: mode || 'read', scope,
-              expiresAt: parseInt(expStr) || 0, grantTxid: txid,
-              ts: row.time || Math.floor((tx.time || Date.now()/1000)),
-            });
-          } else if (text.startsWith('EK_REVOKE|')) {
-            // EK_REVOKE|id|scope|granteeAddr|timestamp
-            const f = text.split('|');
-            const [, , scope, granteeAddr, tsStr] = f;
-            if (!scope || !granteeAddr || !scope.startsWith(`mindmap:${boardId}`)) continue;
-            revokes.push({ addr: granteeAddr, scope, ts: parseInt(tsStr) || row.time || 0 });
-          }
-        }
-      }
-      // Apply revocations: drop any grant for the same addr+scope issued at or before the revoke ts
-      const live = grants.filter(g => !revokes.some(r => r.addr === g.addr && r.scope === g.scope && r.ts >= g.ts));
-      // De-dupe: keep latest grant per (addr, scope)
-      const byKey = new Map();
-      for (const g of live) {
-        const k = g.addr + '::' + g.scope;
-        const prev = byKey.get(k);
-        if (!prev || g.ts > prev.ts) byKey.set(k, g);
-      }
-      const resolved = Array.from(byKey.values());
-      const entry = { grants: resolved, scannedAt: Date.now(), complete };
+      const history = await S.bc.v2data.fetchHistory(anchor) || [], before = _loadCachedGrants(boardId);
+      // The newest 300: when somebody floods the anchor, what drops out is an old grant, never the revoke that followed it.
+      const rows = _newestRows(history, 300), facts = new Map((before?.owner === ownerAddr && before.facts || []).filter(f => f.mined).map(f => [f.txid, f]));
+      let complete = rows.length === history.length;
+      await _pool(rows.filter(r => !facts.has(r.txid || r.tx_hash)), async (row) => {
+        const r = await _readRow(row); if (r.unread) { complete = false; return; }   // it could be hiding an EK_REVOKE
+        // EK_GRANT|id|scope|granteeAddr|expiresAt|mode[|wrappedKeyHex] · EK_REVOKE|id|scope|granteeAddr|timestamp
+        const rec = r.records.find(x => /^EK_(GRANT|REVOKE)\|/.test(x)), [kind, , scope, addr, exp, mode] = String(rec || '').split('|');
+        if (!rec || !addr || !(scope === `mindmap:${boardId}` || scope.startsWith(`mindmap:${boardId}:`))) return;
+        // Authorship: anyone can broadcast an EK_GRANT|... record naming themselves; only the owner's signature counts.
+        try { if (await _signerOf(r.txid, rec) !== ownerAddr) return; } catch { complete = false; return; }
+        const at = { txid: r.txid, addr, scope, ts: r.time || Math.floor(Date.now() / 1000), mined: !!r.time };
+        facts.set(r.txid, kind === 'EK_REVOKE' ? { ...at, revoke: true } : { ...at, mode: mode || 'read', expiresAt: parseInt(exp) || 0, grantTxid: r.txid });
+      });
+      // Block time on both sides: a revoke queued while its grant was still unmined carries an earlier clock than that grant. In one block the revoke wins.
+      const last = new Map();
+      for (const f of [...facts.values()].sort((a, b) => a.ts - b.ts || !!a.revoke - !!b.revoke)) last.set(f.addr + '::' + f.scope, f);
+      const resolved = [...last.values()].filter(f => !f.revoke);
+      const entry = { owner: ownerAddr, facts: [...facts.values()], grants: resolved, revoked: [...last].filter(([, f]) => f.revoke).map(([k]) => k), scannedAt: Date.now(), complete };
       _chainGrants[boardId] = entry;
       try { localStorage.setItem(_GRANTS_KEY(boardId), JSON.stringify(entry)); } catch {}
       return resolved;
     } catch { return (_chainGrants[boardId] || {}).grants || []; }
+  }
+
+  // What the chain says about the open board. Access first: an edit counts only if its author may write. Recommendation #1: resolve
+  // EK_GRANT/EK_REVOKE directly from chain — don't wait for the owner to bake them into a republished snapshot.
+  async function _readBoardFacts() {
+    const b = board(), owner = b && (b.ownerAddr || _myAddr()); if (!owner) return;
+    try { await _scanBoardGrants(b.id, owner); } catch {}
+    try { await _loadEditHistory(b.id); } catch {}
+    if (board()?.id === b.id) { renderCenter(); renderRight(); }
   }
 
   /* ════════════════════════════════════════════════════════════════════════ */
@@ -4829,21 +4820,8 @@
         if (cached) _editHistory[_initBoard.id] = JSON.parse(cached);
       } catch {}
       // Chain scan after 4s (non-blocking)
-      setTimeout(() => {
-        const brd0 = board();
-        if (brd0) _loadEditHistory(brd0.id).then(()=>{ renderCenter(); }).catch(()=>{});
-      }, 4000);
-      // Recommendation #1: resolve EK_GRANT/EK_REVOKE directly from chain — don't wait for
-      // the owner to bake them into a republished snapshot. Re-render once resolved so
-      // _canWrite() picks up freshly-granted access without a page reload.
       try { _loadCachedGrants(_initBoard.id); } catch {} // hydrates _chainGrants as a side effect
-      setTimeout(() => {
-        const brd0 = board();
-        if (!brd0) return;
-        const ownerAddr = brd0.ownerAddr || _myAddr();
-        if (!ownerAddr) return;
-        _scanBoardGrants(brd0.id, ownerAddr).then(() => { renderCenter(); renderRight(); }).catch(()=>{});
-      }, 4500);
+      setTimeout(() => _readBoardFacts(), 4000);
     }
 
     // P0: UMS board collaboration — subscribe to the CURRENT active board's channel.
@@ -5596,13 +5574,10 @@
 
     let imported = 0;
 
-    await Promise.allSettled(history.slice(0, 40).map(async row => {
-      const txid = row.tx_hash || row.txid;
-      if (!txid) return;
+    const read = await _pool(_newestRows(history, 300).reverse(), _readRow), unread = read.filter(r => r.unread).length;
+    read.forEach(({ txid, records }) => {   // oldest first: a vote needs its milestone
       try {
-        const tx  = await bc2.v2data.fetchTx(txid).catch(() => null);
-        if (!tx) return;
-        const rec = bc2.v2data._decodeOpReturn(tx);
+        const rec = records?.[0];
         if (!rec) return;
         const p = rec.split('|');
 
@@ -5651,7 +5626,7 @@
           if (pledgeNode) { pledgeNode.cfStatus = 'refunded'; imported++; }
         }
       } catch {}
-    }));
+    });
 
     // Recompute raised
     const pledgeNodes = brd.nodes.filter(n => n.type === 'pledge' && (n.cfId === cfId || n.cfId === cfId.slice(-12)));
@@ -5660,6 +5635,7 @@
     brd.updatedAt = Date.now();
     saveBoards(S.boards);
 
+    if (unread) notify(`${unread} transaction${unread > 1 ? 's' : ''} could not be read just now, so the sum may be short. Import again in a minute.`);
     if (imported > 0) {
       notify(`Imported ${imported} records from #cf_${cfId.slice(-12)} anchor.\nPledges found: ${pledgeNodes.length}\nRaised: ${raised} sat`);
     } else {
@@ -9017,6 +8993,7 @@
     _subscribeContractAnchors(board());
     // BUG FOUND 2026-07-21 (real-mainnet Playwright run, 04-workflow-0conf.spec.js): S._subscribeCollab() (the board:<id> UMS channel… (archive §236)
     S._subscribeCollab?.();
+    _readBoardFacts();   // until 2026-12-31 only the first board of a session was read
   }
 
   /* ── Node library (left rail "＋ Nodes" tab): searchable type palette Same catalogue as the long-press type picker (NODE_TYPE_DEFS), but always on screen with a search box. (archive §237) */
@@ -18936,6 +18913,7 @@
           label:`Revoke: ${scope} from ${granteeAddr.slice(0,16)}…`,
           type:'op_return', source:'mindmap:revoke',
           record:`EK_REVOKE|${id}|${scope}|${granteeAddr}|${Math.floor(Date.now()/1000)}`,
+          anchors: [_grantAnchor(brd.id)].filter(Boolean),   // without it nobody but this browser ever learned of the revoke
         });
         brd.accessList = (brd.accessList||[]).filter(g=>!(g.addr===granteeAddr&&g.scope===scope));
         saveBoards(S.boards); renderRight();
@@ -19582,15 +19560,10 @@
   async function _fetchRecordsFromAddr(addr) {
     const history = await S.bc.v2data.fetchHistory(addr).catch(() => []);
     const records = [];
-    const rows = history.slice(0, 25);
-    await Promise.all(rows.map(async row => {
-      const txid = row.tx_hash || row.txid;
-      if (!txid) return;
-      const tx = await S.bc.v2data.fetchTx(txid).catch(() => null);
-      if (!tx) return;
-      const rec = S.bc.v2data._decodeOpReturn(tx);
-      if (rec && rec.includes('|')) records.push({ record: rec, txid, ts: row.time || tx.time || 0 });
-    }));
+    for (const r of await _pool(_newestRows(history, 25), _readRow)) {
+      const rec = r.records?.find(x => x.includes('|'));
+      if (rec) records.push({ record: rec, txid: r.txid, ts: r.time || 0 });
+    }
     records.sort((a, b) => (b.ts || 0) - (a.ts || 0));
     return records;
   }
@@ -25713,7 +25686,7 @@
       boardFacts(brd) { return _boardFacts(brd); },
       flowFilters() { return FLOW_FILTERS.map(f => ({ id: f.id, label: f.label })); },
       /* Read-only + fork (2026-08-24). Seamed rather than asserted through the DOM because the bug being fixed was never a rendering fault — a healthy <select> was disabled for a correct reason nothing said out loud. (archive §643) */
-      canWrite(brd, nodeId) { return _canWrite(brd, nodeId); },
+      canWrite(brd, nodeId, who) { return _canWrite(brd, nodeId, who); },
       readOnlyReason(brd, myAddr) { return _readOnlyReason(brd, myAddr); },
       readOnlyBannerHtml(brd, myAddr) { return _readOnlyBannerHtml(brd, myAddr); },
       forkBoard(brd, title) { return _forkBoard(brd, title); },
@@ -25873,6 +25846,9 @@
       // 2026-08-02 audit follow-up — MM_WF v2 (chunked) fallback-scan coverage
       loadWfRuns(wfId, opts) { return _loadWfRuns(wfId, opts); },
       loadEditHistory(id) { return _loadEditHistory(id); },
+      scanBoardGrants(id, owner) { return _scanBoardGrants(id, owner); },
+      importCf(node, brd) { return _importCfFromChain(node, brd); },
+      fetchRecordsFromAddr(a) { return _fetchRecordsFromAddr(a); },
       // Фаза 4.10 — MM_WF_TRIG authoring + runId-scoped Run panel
       // (mindmap-workflow-productization-plan.md)
       publishTrigger(brd, wfId, opts) { return _publishTrigger(brd, wfId, opts); },

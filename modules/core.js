@@ -4116,11 +4116,20 @@ if (!bc.net) {
             if (!addr) continue;
             const hist = await bc.v2data.fetchHistory(addr, { fresh: true }); // НЕ глотать здесь — сбой сети должен уйти во внешний catch, не притвориться «записей нет»
             let lastStepIdx = -1, chainStatus = null, sawAny = false;
-            for (const row of (Array.isArray(hist) ? hist : []).slice(0, 60)) {
+            // The newest 150: the history goes from old to new, and until 2026-12-31 this took the first 60, so a run of a busy
+            // flow was "not on the chain" and an honest snapshot was thrown away. What was not read is not a disagreement.
+            const rows = (Array.isArray(hist) ? hist : []).slice(-150); let unread = rows.length < (hist || []).length;
+            for (const row of rows) {
               const txid = String(row.tx_hash || row.txid || ''); if (!txid) continue;
-              const tx = await bc.v2data.fetchTx(txid, { fresh: false }).catch(() => null);
-              const asm = (tx?.vout || []).find(v => (v.scriptPubKey?.asm || '').includes('OP_RETURN'))?.scriptPubKey?.asm;
-              const rec = asm ? bc.v2data._decodeOpReturn?.(asm) : null;
+              let rec = null;
+              try {
+                if (bc.txRecords) rec = (await bc.txRecords(txid)).records.find(r => r.startsWith('WF_RUN|')) || null;
+                else {
+                  const tx = await bc.v2data.fetchTx(txid, { fresh: false }); if (!tx) throw new Error('unread');
+                  const asm = (tx.vout || []).find(v => (v.scriptPubKey?.asm || '').includes('OP_RETURN'))?.scriptPubKey?.asm;
+                  rec = asm ? bc.v2data._decodeOpReturn?.(asm) : null;
+                }
+              } catch { unread = true; }
               if (!rec) continue;
               const p = rec.split('|');
               if (p[0] !== 'WF_RUN' || p[1] !== wfId || p[2] !== runId) continue;
@@ -4128,6 +4137,7 @@ if (!bc.net) {
               const stepIdx = Number(p[3]) || 0;
               if (stepIdx >= lastStepIdx) { lastStepIdx = stepIdx; chainStatus = p[4] || null; }
             }
+            if (unread && chainStatus !== status) continue;
             checked++;
             if (!sawAny) { mismatches.push({ wfId, runId, claimed: status, chain: null, reason: 'snapshot claims a terminal status but chain has no WF_RUN breadcrumb for this run at all' }); continue; }
             if (chainStatus !== status) mismatches.push({ wfId, runId, claimed: status, chain: chainStatus, reason: 'snapshot lastStatus disagrees with the last on-chain WF_RUN breadcrumb' });
