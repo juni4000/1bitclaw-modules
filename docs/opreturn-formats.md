@@ -136,6 +136,7 @@
 | `DN` | `DN\|RENEW\|name\|ownerAddr\|newExpiresAt\|timestamp` | DNS renew |
 | `DN` | `DN\|SELL\|name\|ownerAddr\|priceSats\|until\|timestamp` | DNS sell listing |
 | `DN` | `DN\|XFER\|name\|fromAddr\|toAddr\|priceSats\|timestamp` | DNS transfer |
+| `DN` | `DN\|BIND\|name\|ownerAddr\|origin\|appId\|timestamp` | The name goes with the certificate `origin` (`<txid>_<vout>`) of the app, for good: whoever holds that NFT owns the name. Every `DN` record counts only if the address it speaks for signed it (`_foldDN` in core.js) |
 | `DN` | `DN\|ESCROW\|name\|buyerAddr\|sellerAddr\|priceSats\|instanceId\|ts` | Breadcrumb: funded MultiSigEscrow for atomic-ish DNS sale (overlay_roadmap.md #2) |
 | `DN` | `DN\|IDX\|name\|stateTxid\|ownerAddr\|expiresAt\|targetType\|targetRef\|timestamp` | DNS private index |
 | `CN` | `CN\|id\|ownerAddr\|priceSats\|periodDays\|contentHash\|paymentAddr\|masterKeyHex\|ts` | Encrypted content |

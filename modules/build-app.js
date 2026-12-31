@@ -208,7 +208,7 @@ The site takes nothing from either.
 
 Who owns an app: the address that signed the first record of its appId. Records for the same appId signed by anybody else are dropped. Keep the key of that wallet: without it there are no updates.
 
-You can sell the whole app. My apps, Sell the app: the app gets a certificate, an ordinary 1Sat NFT, made once. From then on whoever holds that NFT owns the app: only they can publish new versions at the same link, and price and mintFee are paid to them. You set a price for the NFT, send it to an address or keep it. The buyer pays and gets the app in one transaction, the whole price is yours, the site takes nothing. Not part of the sale: the .bit name (sell or transfer it on the DNS page), your source files, your other apps. People who already have the app keep it, and see that its owner changed before they update. An app that waits for an update from its new owner keeps working.
+You can sell the whole app. My apps, Sell the app: the app gets a certificate, an ordinary 1Sat NFT with your logo on it, made once. From then on whoever holds that NFT owns the app: only they can publish new versions at the same link, and price and mintFee are paid to them. You set a price for the NFT, send it to an address or keep it. The buyer pays and gets the app in one transaction, the whole price is yours, the site takes nothing. Not part of the sale: your source files, your other apps. The .bit name of the app can go with it: when the certificate is in a block, press Attach the name in My apps. From then on the name belongs to whoever holds the certificate, for as long as it is paid; this cannot be undone. People who already have the app keep it, and see that its owner changed before they update. An app that waits for an update from its new owner keeps working.
 
 To ship an update, publish again from the same wallet (My apps, Update). People get "Update available" and decide themselves; the last 10 versions can be installed from the app's page.
 
@@ -928,7 +928,7 @@ Your own app may write any text. Start it with a word of your own.
         <div style="margin:12px 0;font-size:13px;color:var(--c-text2,#8b949e);white-space:pre-wrap">${desc || '<span style="opacity:.5">No description</span>'}</div>
         ${authorPfId ? `<div style="font-size:12px;margin-bottom:6px"><a href="#" onclick="__v3ab_goProfile(${jsq(app.authorPfId)});return false" style="color:var(--c-accent)">👤 by ${authorPfId}</a></div>` : ''}
         ${app.authorAddr ? `<div class="v3ab-hint" style="margin-bottom:6px;overflow-wrap:anywhere">Owner: ${_esc(app.authorAddr)}${app.founderAddr && app.founderAddr !== app.authorAddr ? `. First published by ${_esc(app.founderAddr)}${app.deed?.since ? ', changed hands on ' + new Date(app.deed.since).toLocaleDateString() : ''}` : ''}</div>` : ''}
-        ${_onSale(app) ? `<div style="background:rgba(63,185,80,.08);border:1px solid rgba(63,185,80,.35);border-radius:8px;padding:10px 12px;margin:8px 0;font-size:13px"><b>This app is for sale: ${_money(_onSale(app))}</b><div class="v3ab-hint" style="margin:4px 0 8px">Whoever buys it publishes its next versions and gets its income.</div><a class="v3ab-btn v3ab-btn--primary" style="text-decoration:none;display:inline-block" href="${_nftHref(app.deed.origin)}" onclick="return __v3ab_nft(${jsq(app.deed.origin)},event)">See the offer</a></div>`
+        ${_onSale(app) ? `<div style="background:rgba(63,185,80,.08);border:1px solid rgba(63,185,80,.35);border-radius:8px;padding:10px 12px;margin:8px 0;font-size:13px"><b>This app is for sale: ${_money(_onSale(app))}</b><div class="v3ab-hint" style="margin:4px 0 8px">Whoever buys it publishes its next versions and gets its income.${app.deed.names?.length ? ` The name ${app.deed.names.slice(0, 3).map(n => _esc(n.name) + '.bit').join(', ')} goes with it.` : ''}</div><a class="v3ab-btn v3ab-btn--primary" style="text-decoration:none;display:inline-block" href="${_nftHref(app.deed.origin)}" onclick="return __v3ab_nft(${jsq(app.deed.origin)},event)">See the offer</a></div>`
           : app.deed?.origin ? `<div class="v3ab-hint" style="margin-bottom:6px">The app is an NFT: <a href="${_nftHref(app.deed.origin)}" onclick="return __v3ab_nft(${jsq(app.deed.origin)},event)" style="color:var(--c-accent)">its certificate</a></div>` : ''}
         <div class="v3ab-hint" style="margin-bottom:6px">Runs in a closed frame: it cannot see your key or this site’s data. Anything it wants to publish waits for you in the Outbox.</div>
         ${(app.hijackAttempts || 0) > 0 ? `<div style="font-size:11px;margin-bottom:6px;background:rgba(248,81,73,.08);border:1px solid rgba(248,81,73,.3);border-radius:6px;padding:6px 10px;color:var(--c-red,#f85149)">⚠ ${app.hijackAttempts} republish attempt(s) for this appId from a different address were rejected (anti-hijack). You are seeing the original author's version.</div>` : ''}
@@ -1483,6 +1483,7 @@ Your own app may write any text. Start it with a word of your own.
         ${_deedLine(app)}
       </div>`;
     }).join('')}</div>`;
+    _fillNames();
   }
 
   window.__v3ab_reloadMine = async function() { await _loadMyApps(); _renderMyApps(); };
@@ -1507,19 +1508,47 @@ Your own app may write any text. Start it with a word of your own.
     const link = t => `<a class="v3ab-btn v3ab-btn--ghost" style="text-decoration:none" href="${_nftHref(d.origin)}" onclick="return __v3ab_nft(${jsq(d.origin)},event)">${t}</a>`;
     if (d.st === 'waiting') return box('The certificate of this app waits in the Outbox.', '<button class="v3ab-btn v3ab-btn--ghost" onclick="__v3ab_goOutbox()">Open the Outbox</button>');
     if (d.st === 'sent') return box('The certificate is made. You can set a price now; people can buy when it is in a block, usually in about 10 minutes.', link('Set a price'));
-    if (d.st === 'made') return _onSale(app) ? box(`On sale for <b>${_money(_onSale(app))}</b>.`, link('See the offer')) : box('This app has a certificate. Whoever holds it owns the app.', link('Sell or give away'));
+    if (d.st === 'made') return (_onSale(app) ? box(`On sale for <b>${_money(_onSale(app))}</b>.`, link('See the offer')) : box('This app has a certificate. Whoever holds it owns the app.', link('Sell or give away'))) + (app.dnsName ? `<div class="v3ab-hint v3ab-name" data-app="${_esc(app.appId)}" style="margin-top:8px;display:flex;gap:8px;align-items:center;flex-wrap:wrap"></div>` : '');
     return '';
   }
+  // Does the .bit name go with the app? Said under every app that has a certificate and a name; the name is asked about on the chain (core.js bc.dns).
+  const _day = sec => new Date(sec * 1000).toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' });
+  async function _fillNames() {
+    for (const el of document.querySelectorAll('#v3ab-content .v3ab-name')) {
+      const app = _myApps.find(a => a.appId === el.dataset.app), name = app?.dnsName, _bc = bc(); if (!name || !app.deed) continue;
+      const s = await _bc.dns.resolve(name).catch(() => null), step = x => x.step === 'dns:bind' && x.meta?.dnsName === name; if (!el.isConnected) continue;
+      const waits = (await Promise.resolve(_bc.outbox?.list?.()).catch(() => []) || []).some(d => step(d) && !d.txid && !['sent', 'rejected', 'failed'].includes(d.status)), sent = (_bc.txHistory?.list?.() || []).some(h => step(h) && h.txid && h.status !== 'failed');
+      const n = `<b>${_esc(name)}.bit</b>`, btn = (t, f) => `<button class="v3ab-btn v3ab-btn--ghost" onclick="${f}">${t}</button>`;
+      el.innerHTML = !s || s.status === 'UNKNOWN' ? `<span>It could not be checked whose name ${n} is.</span>`
+        : s.bound?.origin === app.deed.origin ? `<span>The name ${n} goes with the app. It is paid until ${_day(s.expiresAt)}.</span>`
+        : s.status !== 'ACTIVE' ? `<span>The name ${n} is not registered, so it is not part of the app.</span>`
+        : s.owner !== _bc.wallet?.getAddress?.() ? `<span>The name ${n} is not yours, so it is not part of the app.</span>`
+        : waits ? `<span>Attaching the name ${n} waits in the Outbox.</span>${btn('Open the Outbox', '__v3ab_goOutbox()')}`
+        : sent ? `<span>The name ${n} is being attached. It counts when it is in a block, usually in about 10 minutes.</span>`
+        : !app.deed.confirmed ? `<span>When the certificate is in a block, you can attach the name ${n} to it.</span>`
+        : `<span>The name ${n} is not part of the app yet.</span>${btn('Attach the name', `__v3ab_bindName(${jsq(app.appId)})`)}`;
+    }
+  }
+  window.__v3ab_bindName = async function(appId) {
+    const app = _myApps.find(a => a.appId === appId), _bc = bc(); if (!app?.deed || !app.dnsName) return;
+    if (!(await _confirmAsync(`Attach ${app.dnsName}.bit to “${app.name}”?\n\nFrom then on the name belongs to whoever holds the certificate of the app. If you sell or give away the app, the name goes with it.\n\nThis cannot be undone: you will not be able to sell or transfer the name by itself.`))) return;
+    try { await _bc.dns.bind(app.dnsName, app.deed.origin, appId); window.dispatchEvent(new CustomEvent('bc:outbox:updated')); _toast('It is in the Outbox. Send it to attach the name.', 7000); _fillNames(); }
+    catch (e) { _toast(e?.message || String(e), 7000); }
+  };
   window.__v3ab_goOutbox = () => _ctx?.navigate?.('outbox');
 
-  // The picture of the certificate: the icon and the name of the app, drawn here. JPEG, about 30 KB.
-  async function _deedPicture(app) {
+  // The picture of the certificate: the logo (a picture of the author's, or else the emoji) and the name of the app, drawn here. JPEG, about 30 KB.
+  // A logo is drawn anew, so nothing that was hidden in the file (place, camera) gets onto the chain.
+  async function _deedPicture(app, logo) {
     const S = 800, c = document.createElement('canvas'); c.width = c.height = S; const g = c.getContext('2d'), own = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(app.color || ''), hue = [...String(app.appId)].reduce((n, x) => (n * 31 + x.charCodeAt(0)) >>> 0, 7) % 360;
     const bg = g.createLinearGradient(0, 0, S, S); bg.addColorStop(0, own ? `rgb(${own.slice(1).map(x => Math.round(parseInt(x, 16) * .45)).join(',')})` : `hsl(${hue} 45% 22%)`); bg.addColorStop(1, own ? `rgb(${own.slice(1).map(x => Math.round(parseInt(x, 16) * .14)).join(',')})` : `hsl(${(hue + 50) % 360} 50% 10%)`); g.fillStyle = bg; g.fillRect(0, 0, S, S);
     g.strokeStyle = 'rgba(255,255,255,.28)'; g.lineWidth = 3; g.strokeRect(34, 34, S - 68, S - 68); g.textAlign = 'center'; g.fillStyle = '#fff';
     const font = (w, px) => { g.font = `${w} ${px}px system-ui, -apple-system, "Segoe UI", sans-serif`; };
     const line = (t, y, w, px, min) => { do font(w, px); while (g.measureText(t).width > S - 130 && (px -= 2) > min); while (g.measureText(t).width > S - 130 && t.length > 2) t = t.slice(0, -2) + '…'; g.fillText(t, S / 2, y); };
-    font(400, 210); g.fillText([...String(app.icon || '📦')].slice(0, 4).join(''), S / 2, 345);
+    if (logo) {
+      const k = Math.min(520 / logo.width, 300 / logo.height), w = Math.round(logo.width * k), h = Math.round(logo.height * k), x = (S - w) / 2, y = 88 + (300 - h) / 2;
+      g.save(); g.beginPath(); if (g.roundRect) g.roundRect(x, y, w, h, 28); else g.rect(x, y, w, h); g.clip(); g.imageSmoothingQuality = 'high'; g.drawImage(logo, x, y, w, h); g.restore();
+    } else { font(400, 210); g.fillText([...String(app.icon || '📦')].slice(0, 4).join(''), S / 2, 345); }
     line(String(app.name || app.appId).slice(0, 60), 470, 700, 78, 34);
     g.fillStyle = 'rgba(255,255,255,.85)'; line('Whoever holds this NFT owns the app', 545, 500, 34, 20);
     g.fillStyle = 'rgba(255,255,255,.65)'; line('1bitclaw.com/a/' + app.appId, 700, 400, 27, 15);
@@ -1536,20 +1565,31 @@ Your own app may write any text. Start it with a word of your own.
       if ((await _bc.appStore.owner({ appId, mlTxid: app.txid })).addr !== _bc.wallet.getAddress()) throw new Error('This wallet does not own the app.');
       bytes = await _deedPicture(app);
     } catch (e) { _toast(e?.message || String(e), 7000); return; }
-    const url = URL.createObjectURL(new Blob([bytes], { type: 'image/jpeg' })), fee = Math.ceil(bytes.length / 10) + 500, wrap = document.createElement('div'); wrap.id = 'v3ab-deed';
+    let url = URL.createObjectURL(new Blob([bytes], { type: 'image/jpeg' })), fee = 0; const cost = () => { fee = Math.ceil(bytes.length / 10) + 500; return `Costs about ${fee.toLocaleString('en-US')} sats${_satsPerUsd ? ` (${_money(fee)})` : ''} for the network. The site takes nothing.`; }, wrap = document.createElement('div'); wrap.id = 'v3ab-deed';
     wrap.style.cssText = 'position:fixed;inset:0;z-index:9500;background:rgba(0,0,0,.6);display:flex;align-items:center;justify-content:center;padding:14px';
     wrap.innerHTML = `<div role="dialog" aria-modal="true" aria-label="Sell the app" style="background:var(--c-bg2,#161b22);border:1px solid var(--c-border,#30363d);border-radius:12px;padding:20px;max-width:440px;width:100%;max-height:92vh;overflow:auto;box-sizing:border-box;font-size:13px;line-height:1.55">
       <div style="font-weight:700;font-size:16px;margin-bottom:10px">Sell “${_esc(app.name)}”</div>
-      <img alt="The certificate of the app" src="${url}" style="display:block;width:min(200px,60%);border-radius:10px;margin:0 auto 14px">
+      <img alt="The certificate of the app" src="${url}" style="display:block;width:min(200px,60%);border-radius:10px;margin:0 auto 10px">
+      <div style="text-align:center;margin-bottom:12px"><label class="v3ab-btn v3ab-btn--ghost" style="display:inline-block;cursor:pointer"><input type="file" data-logo accept="image/png,image/jpeg,image/webp" style="position:absolute;opacity:0;width:1px;height:1px"><span>Use your own logo</span></label><div class="v3ab-hint" data-logo-note style="margin-top:6px">PNG, JPEG or WebP. The picture is kept on the blockchain and cannot be changed later.</div></div>
       <div>First the app becomes an NFT, its certificate. <b>Whoever holds the certificate owns the app:</b></div>
       <ul style="margin:6px 0 10px;padding-left:20px"><li>only they can publish new versions, at the same link;</li><li>the price of the app and the fee per NFT are paid to them.</li></ul>
       <div>You make it once. Then you set a price, give it away or keep it. The buyer pays and gets the certificate in one transaction, and the whole price is yours.</div>
-      <div style="margin-top:10px"><b>Not part of the sale:</b>${app.dnsName ? ` the name ${_esc(app.dnsName)}.bit (sell or transfer it on the DNS page),` : ''} your source files, your other apps. People who already have the app keep it.</div>
+      ${app.dnsName ? `<div style="margin-top:10px"><b>The name ${_esc(app.dnsName)}.bit</b> can go with the app too. When the certificate is in a block, press “Attach the name” here.</div>` : ''}
+      <div style="margin-top:10px"><b>Not part of the sale:</b> your source files, your other apps. People who already have the app keep it.</div>
       <div style="margin-top:10px;color:var(--c-orange,#d29922)">This cannot be undone: from then on the app follows the certificate, not your address.</div>
-      <div class="v3ab-hint" style="margin-top:10px">Costs about ${fee.toLocaleString('en-US')} sats${_satsPerUsd ? ` (${_money(fee)})` : ''} for the network. The site takes nothing.</div>
+      <div class="v3ab-hint" data-cost style="margin-top:10px">${cost()}</div>
       <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:16px"><button class="v3ab-btn v3ab-btn--ghost" data-no>Cancel</button><button class="v3ab-btn v3ab-btn--primary" data-ok>Make the certificate</button></div></div>`;
     const end = () => { document.removeEventListener('keydown', key, true); URL.revokeObjectURL(url); wrap.remove(); }, key = e => { if (e.key === 'Escape') { e.stopPropagation(); end(); } };
     wrap.onclick = e => { if (e.target === wrap) end(); }; wrap.querySelector('[data-no]').onclick = end; document.addEventListener('keydown', key, true); document.body.appendChild(wrap); wrap.querySelector('[data-ok]').focus();
+    wrap.querySelector('[data-logo]').onchange = async ev => {
+      const f = ev.target.files?.[0], ok = wrap.querySelector('[data-ok]'), note = wrap.querySelector('[data-logo-note]'); ev.target.value = ''; if (!f) return; ok.disabled = true;
+      try {
+        if (f.size > 20e6) throw new Error('This file is over 20 MB. Choose a smaller one.');
+        const pic = await createImageBitmap(f).catch(() => { throw new Error('This file is not a picture that can be read here. Use PNG, JPEG or WebP.'); });
+        bytes = await _deedPicture(app, pic); URL.revokeObjectURL(url); url = URL.createObjectURL(new Blob([bytes], { type: 'image/jpeg' })); wrap.querySelector('img').src = url; wrap.querySelector('[data-cost]').textContent = cost();
+        note.textContent = 'Your logo is on the certificate. It is kept on the blockchain and cannot be changed later.'; wrap.querySelector('[data-logo] + span').textContent = 'Choose another picture';
+      } catch (e) { note.textContent = e?.message || String(e); } finally { ok.disabled = false; }
+    };
     wrap.querySelector('[data-ok]').onclick = async ev => {
       ev.target.disabled = true;
       try {
@@ -2190,7 +2230,7 @@ Your own app may write any text. Start it with a word of your own.
       const p = _pub(), app = [..._myApps, ..._apps].find(a => a.txid === mlTxid || a.versions?.some(v => v.txid === mlTxid)), appId = app?.appId || (p?.mlTxid === mlTxid ? p.appId : '');
       if (!appId) { _toast('This app is not in the list yet. Try again in a few minutes.'); return; }
       const taken = await _bc.dns.resolve(name).catch(() => null), me = _bc.wallet?.getAddress?.();
-      if (!taken) { _toast('It could not be checked whether the name is free. Try again in a minute.'); return; }
+      if (!taken || taken.status === 'UNKNOWN') { _toast('It could not be checked whether the name is free. Try again in a minute.'); return; }
       if (taken.status !== 'AVAILABLE' && taken.status !== 'EXPIRED' && (taken.owner || taken.ownerAddr) !== me) { _toast(`${name} belongs to somebody else. Choose another name in the description of the app.`); return; }
       await _bc.dns[taken.status === 'ACTIVE' ? 'update' : 'register'](name, 'app', appId);
       _toast(`✓ ${name}.bit is in the Outbox. After you send it, 1bitclaw.com/d/${name} opens your app.`);

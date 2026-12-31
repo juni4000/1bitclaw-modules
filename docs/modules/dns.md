@@ -4,7 +4,9 @@ Human-readable `.bit` names on BSV: register a name for 100 days, point it at a 
 
 ## How it works
 
-- Records: `DN|REG`, `DN|UPD`, `DN|RENEW`, `DN|XFER`, `DN|SELL`, `DN|BUY`, each anchored to an address derived from the name (collision-free, two-level derivation).
+- Records: `DN|REG`, `DN|UPD`, `DN|RENEW`, `DN|XFER`, `DN|SELL`, `DN|BUY`, `DN|BIND`, each anchored to an address derived from the name (collision-free, two-level derivation).
+- A record counts only if the address it names signed it and owned the name at that moment.
+- A name can be tied to an app (Build App → My apps → Attach the name). From then on it belongs to whoever holds the certificate NFT of the app; it cannot be sold or transferred by itself, and this cannot be undone. The holder still renews and re-points it.
 - Status of a name: available → owned → (after expiry) auction → available.
 - `https://1bitclaw.com/d/<name>` resolves a name and opens what it points at.
 - Tabs: **Resolve**, **Browse**, **Mine**, **Register**. One name: `/dns/<name>`.
@@ -20,7 +22,7 @@ Human-readable `.bit` names on BSV: register a name for 100 days, point it at a 
 - Check names: `bitclaw_query_index` (`dns`, `q` = the name), or open `/dns/<name>`.
 - Register or re-point without the form: `bitclaw_compose_draft` module `dns`, kind `register`. If this wallet already owns the name, the module queues an update instead of a new registration.
 - Or drive the form: `openRegisterForm`, set `type` first (it re-renders the form), then `name`, `ref`, `days`, then `submitRegister`.
-- Not available to agents: renew, sell, transfer, auction purchases, escrow — they move money or ownership.
+- Not available to agents: renew, sell, transfer, tying a name to an app, auction purchases, escrow — they move money or ownership.
 
 ## Costs and cautions
 

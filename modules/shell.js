@@ -2494,9 +2494,8 @@
   }
 
   async function _handleDnsLink(name) {
-    // Fast resolver: skip bc.data full snapshot, go directly to domain anchor scan
-    // bc.dns.resolve uses bc.data.fetch('dns') which does full chain scan after 15s timeout
-    // → too slow (30-60s). Instead: 3s worker check + direct anchor scan in parallel.
+    // Fast resolver: not the whole of bc.dns.resolve
+    // (it would wait for the index first). Instead: 3s for the index, then the name's own address.
     if (!name) return;
     let cleanName = String(name).toLowerCase().replace(/\.bit$/, '').trim(); try { cleanName = decodeURIComponent(cleanName).toLowerCase(); } catch {}
     const main = document.getElementById('v3-main');
@@ -2523,36 +2522,10 @@
         }
       } catch {}
 
-      // Path B: direct domain anchor scan (authoritative, max 15s)
+      // Path B: the records at the name's own address, by the rules of names (bc.dns, max 15s). No answer is not "not registered".
       if (!state) {
-        const anchor = await bc.util?.dnsAnchor?.(cleanName);
-        if (anchor) {
-          const txs = await Promise.race([
-            bc.v2data.fetchHistory(anchor),
-            new Promise((_, r) => setTimeout(() => r(new Error('timeout')), 15000))
-          ]).catch(() => []);
-          for (const row of (Array.isArray(txs) ? txs : []).slice(0, 8)) {
-            try {
-              const tx = await bc.v2data.fetchTx(row.tx_hash || row.txid || '');
-              // _decodeOpReturn expects full TX object (not ASM string)
-              const decoded = bc.v2data._decodeOpReturn?.(tx);
-              if (!decoded?.startsWith('DN|')) continue;
-              {
-                const f = decoded.split('|');
-                if (f[2]?.toLowerCase() !== cleanName) continue;
-                if (f[1] === 'REG' || f[1] === 'UPD') {
-                  const exp = Number(f[8]) || 0;
-                  const now2 = Math.floor(Date.now() / 1000);
-                  state = { name: cleanName, targetType: f[4]||'', targetRef: f[5]||'',
-                    owner: f[3]||'', ownerAddr: f[3]||'', expiresAt: exp, confirmed: true,
-                    _source: 'chain', status: exp && exp < now2 ? 'EXPIRED' : 'ACTIVE' };
-                  break;
-                }
-              }
-            } catch {}
-            if (state) break;
-          }
-        }
+        state = await Promise.race([bc.dns.resolve(cleanName, { chainOnly: true, force: true }), new Promise(r => setTimeout(r, 15000, null))]).catch(() => null);
+        if (!state || state.status === 'UNKNOWN') throw new Error('no answer from the blockchain just now, try again in a minute');
       }
 
       if (!state?.targetRef) {
@@ -5000,6 +4973,7 @@ ${foot}
         ['DN|UPD', 'Update target'],
         ['DN|RENEW / SELL', 'Renew · list for sale'],
         ['DN|XFER / ESCROW', 'Transfer · MultiSig escrow sale'],
+        ['DN|BIND', 'The name goes with the certificate of an app'],
       ],
       'MindMap': [
         ['MM', 'Public board snapshot'],

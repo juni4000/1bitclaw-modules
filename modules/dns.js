@@ -50,6 +50,9 @@
 
   const bc  = () => _bc || window.__v3?.bc;
   const esc = s => String(s??'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+  // A value inside the code of an inline handler: onclick="f(${jsq(x)})", no quotes around it. esc() alone is not enough there: the browser turns
+  // &#39; back into ' before it runs the code, and a name with a quote, which anybody can write to the chain, ran as code (until 2026-12-31).
+  const jsq = v => esc(JSON.stringify(String(v ?? '')));
   const now = () => Math.floor(Date.now()/1000);
 
   // Native-popup sweep (same class as BUG #33/#36 in taskboard.js): every
@@ -312,7 +315,7 @@
     if (data.domains && typeof data.domains === 'object') {
       Object.entries(data.domains).forEach(([name, rec]) => {
         if (name && rec && typeof rec === 'object') {
-          _domains[name.toLowerCase()] = { name, ...rec };
+          _domains[name.toLowerCase()] = { ...rec, name };
         }
       });
       _src = 'worker';
@@ -399,6 +402,9 @@
     return '<span class="v3dns-taken">⚠ expired</span>';
   }
 
+  // A name tied to the certificate of an app belongs to whoever holds that NFT (core.js _foldDN): it is sold and given away only with it.
+  const _boundLine = d => d?.bound && /^[0-9a-f]{64}_\d{1,4}$/.test(d.bound.origin) ? `<div style="font-size:11px;color:var(--c-text2);margin-top:4px">Goes with the app: whoever holds <a href="/nft/i/${d.bound.origin}">its certificate</a> owns this name.</div>` : '';
+
   /* ── Mine tab ────────────────────────────────────────────────────────────── */
   function _renderMine() {
     const addr = bc()?.wallet?.getAddress?.();
@@ -420,13 +426,14 @@
         </div>
         ${tType ? `<div style="font-size:11px;color:var(--c-text2)">${icon} ${esc(tType)}${tRef?' → '+_targetRefHtml(tType, tRef):''}</div>` : ''}
         ${d.expiresAt ? `<div style="font-size:10px;color:var(--c-text3);margin-top:3px">${_fmtExpiry(d.expiresAt)}</div>` : ''}
+        ${_boundLine(d)}
         <div class="v3dns-mine-actions">
-          <button class="v3dns-btn sec" style="font-size:11px;padding:4px 10px" onclick="window.__v3dns.editTarget('${esc(n)}')">✏ Update Target</button>
-          <button class="v3dns-btn sec" style="font-size:11px;padding:4px 10px" onclick="window.__v3dns.renewName('${esc(n)}')">⟳ Renew</button>
-          <button class="v3dns-btn sec" style="font-size:11px;padding:4px 10px" onclick="window.__v3dns.showSellFormMine('${esc(n)}')">💸 Sell</button>
-          <button class="v3dns-btn ghost" style="font-size:11px;padding:4px 10px" onclick="window.__v3dns.showXferFormMine('${esc(n)}')">↗ Xfer</button>
-          <button class="v3dns-btn ghost" style="font-size:11px;padding:4px 10px" onclick="window.__v3dns.copyDnsLink('${esc(n)}')">🔗 Link</button>
-          <button class="v3dns-btn ghost" style="font-size:11px;padding:4px 10px" onclick="window.__v3dns.resolve('${esc(n)}');window.__v3dns.tab('resolve')">🔍 View</button>
+          <button class="v3dns-btn sec" style="font-size:11px;padding:4px 10px" onclick="window.__v3dns.editTarget(${jsq(n)})">✏ Update Target</button>
+          <button class="v3dns-btn sec" style="font-size:11px;padding:4px 10px" onclick="window.__v3dns.renewName(${jsq(n)})">⟳ Renew</button>
+          ${d.bound ? '' : `<button class="v3dns-btn sec" style="font-size:11px;padding:4px 10px" onclick="window.__v3dns.showSellFormMine(${jsq(n)})">💸 Sell</button>
+          <button class="v3dns-btn ghost" style="font-size:11px;padding:4px 10px" onclick="window.__v3dns.showXferFormMine(${jsq(n)})">↗ Xfer</button>`}
+          <button class="v3dns-btn ghost" style="font-size:11px;padding:4px 10px" onclick="window.__v3dns.copyDnsLink(${jsq(n)})">🔗 Link</button>
+          <button class="v3dns-btn ghost" style="font-size:11px;padding:4px 10px" onclick="window.__v3dns.resolve(${jsq(n)});window.__v3dns.tab('resolve')">🔍 View</button>
         </div>
       </div>`;
     }).join('');
@@ -577,6 +584,8 @@
   }
 
   function _renderResult(rec) {
+    if (rec?.status === 'UNKNOWN') return `<div class="v3dns-result not-found"><div style="font-size:16px;color:var(--c-text2)">Not checked</div>
+        <div style="font-size:13px;color:var(--c-text3);margin-top:6px">It could not be found out whose name <b>${esc(_resolveInput)}.bit</b> is, or whether it is free. Try again in a minute.</div></div>`;
     if (!rec || rec._notFound || rec.status === 'AVAILABLE') {
       return `<div class="v3dns-result not-found">
         <div style="font-size:16px;color:var(--c-text2)">Available</div>
@@ -609,11 +618,11 @@
     const canOpen = tRef && !expired;
     const isContent = tType === 'content' || tType === 'subscription';
     const openBtn = canOpen && !isContent
-      ? `<button class="v3dns-btn pri" onclick="window.__v3dns.openTarget(${JSON.stringify(JSON.stringify(rec))})">
+      ? `<button class="v3dns-btn pri" onclick="window.__v3dns.openTarget(${jsq(JSON.stringify(rec))})">
            ${typeIcon} ${openLabel}
          </button>`
       : canOpen && isContent
-      ? `<button class="v3dns-btn pri" onclick="window.__v3dns.openContentAccess('${esc(tRef)}','${esc(rec.name||_resolveInput)}')">
+      ? `<button class="v3dns-btn pri" onclick="window.__v3dns.openContentAccess(${jsq(tRef)},${jsq(rec.name||_resolveInput)})">
            🔐 Access Content (WS key delivery)
          </button>`
       : '';
@@ -628,24 +637,25 @@
         ${rec.expiresAt ? `<div class="v3dns-kv-row"><span class="v3dns-kv-key">Expires</span><span class="v3dns-kv-val">${new Date(rec.expiresAt*1000).toLocaleDateString()}</span></div>` : ''}
         ${rec.txid ? `<div class="v3dns-kv-row"><span class="v3dns-kv-key">TX</span><span class="v3dns-kv-val" style="font-family:monospace">${esc(rec.txid.slice(0,20))}…</span></div>` : ''}
       </div>
+      ${_boundLine(rec)}
       <div class="v3dns-actions">
         ${openBtn}
         ${rec.status === 'AUCTION' ? (() => {
           const price = _auctionPrice(rec.expiresAt);
           return `<button class="v3dns-btn warn" style="background:var(--c-orange);color:#000"
-            onclick="window.__v3dns.buyAuction(${JSON.stringify(JSON.stringify(rec))})">
+            onclick="window.__v3dns.buyAuction(${jsq(JSON.stringify(rec))})">
             ⚡ Buy Auction ${price > 0 ? (price/1e8).toFixed(3)+' BSV' : 'FREE'}
           </button>`;
         })() : ''}
         ${rec.sale && rec.sale.priceSats > 0 && !isMine && !expired && rec.status !== 'AUCTION'
           ? `<button class="v3dns-btn warn" style="background:var(--c-orange);color:#000"
-              onclick="window.__v3dns.buyViaEscrow('${esc(rec.name||_resolveInput)}')">
+              onclick="window.__v3dns.buyViaEscrow(${jsq(rec.name||_resolveInput)})">
               🔒 Buy via Escrow ${(rec.sale.priceSats/1e8).toFixed(4)} BSV
             </button>`
           : ''}
-        ${isMine && !expired ? `<button class="v3dns-btn sec" onclick="window.__v3dns.showSellForm('${esc(rec.name||_resolveInput)}')">💸 Sell</button>` : ''}
-        ${isMine ? `<button class="v3dns-btn sec" onclick="window.__v3dns.showXferForm('${esc(rec.name||_resolveInput)}')">↗ Transfer</button>` : ''}
-        <button class="v3dns-btn ghost" onclick="window.__v3dns.copyDnsLink('${esc(rec.name||_resolveInput)}')">🔗 Copy Link</button>
+        ${isMine && !expired && !rec.bound ? `<button class="v3dns-btn sec" onclick="window.__v3dns.showSellForm(${jsq(rec.name||_resolveInput)})">💸 Sell</button>` : ''}
+        ${isMine && !rec.bound ? `<button class="v3dns-btn sec" onclick="window.__v3dns.showXferForm(${jsq(rec.name||_resolveInput)})">↗ Transfer</button>` : ''}
+        <button class="v3dns-btn ghost" onclick="window.__v3dns.copyDnsLink(${jsq(rec.name||_resolveInput)})">🔗 Copy Link</button>
         ${rec.txid ? `<button class="v3dns-btn ghost" onclick="window.open('https://whatsonchain.com/tx/${esc(rec.txid)}','_blank','noopener')">↗ WoC</button>` : ''}
       </div>
       ${_renderEscrowStatus(rec, myAddr, isMine)}
@@ -674,10 +684,10 @@
       </div>
       <div style="display:flex;gap:8px;margin-top:8px;flex-wrap:wrap">
         ${iAmSeller && rec.owner === e.sellerAddr
-          ? `<button class="v3dns-btn sec" onclick="window.__v3dns.releaseEscrow('${esc(n)}')">↗ Transfer to buyer to release escrow</button>`
+          ? `<button class="v3dns-btn sec" onclick="window.__v3dns.releaseEscrow(${jsq(n)})">↗ Transfer to buyer to release escrow</button>`
           : ''}
         ${iAmBuyer && rec.owner === e.buyerAddr && !released
-          ? `<button class="v3dns-btn pri" onclick="window.__v3dns.confirmEscrowPayment('${esc(n)}')">✅ Confirm Payment (release escrow)</button>`
+          ? `<button class="v3dns-btn pri" onclick="window.__v3dns.confirmEscrowPayment(${jsq(n)})">✅ Confirm Payment (release escrow)</button>`
           : ''}
         ${iAmBuyer && rec.owner === e.buyerAddr && released
           ? `<span class="v3dns-badge" style="background:rgba(34,197,94,.15);color:var(--c-green)">✓ confirmPayment intent queued</span>`
@@ -711,7 +721,7 @@
         Checking access…
       </div>
       <div id="v3dns-content-actions" style="display:flex;gap:8px;flex-wrap:wrap">
-        <button class="v3dns-btn pri" onclick="window.__v3dns.initiateContentAccess('${esc(contentId)}')">
+        <button class="v3dns-btn pri" onclick="window.__v3dns.initiateContentAccess(${jsq(contentId)})">
           💳 Subscribe via Outbox
         </button>
         <button class="v3dns-btn ghost" onclick="document.getElementById('v3dns-inline-form').innerHTML=''">✕</button>
@@ -942,7 +952,7 @@
     const cards = domains.map(rec => {
       const expired = rec.expiresAt && rec.expiresAt < now();
       const isTxid  = /^[0-9a-f]{64}$/i.test(rec.target||'');
-      return `<div class="v3dns-domain-card" onclick="window.__v3dns.openRecord('${esc(rec.name||'')}')">
+      return `<div class="v3dns-domain-card" onclick="window.__v3dns.openRecord(${jsq(rec.name||'')})">
         <div style="font-size:18px">${isTxid?'📦':'🔗'}</div>
         <div style="flex:1;min-width:0">
           <div class="v3dns-domain-name">${esc(rec.name||'?')}<span style="color:var(--c-accent)">.bit</span>
@@ -950,7 +960,7 @@
           </div>
           <div class="v3dns-domain-target">${esc((rec.target||'').slice(0,40))}${(rec.target||'').length>40?'…':''}</div>
         </div>
-        ${isTxid&&!expired?`<button class="v3dns-btn sec" style="font-size:11px;padding:4px 10px" onclick="event.stopPropagation();window.__v3dns.openApp('${esc(rec.target)}')">Open →</button>`:''}
+        ${isTxid&&!expired?`<button class="v3dns-btn sec" style="font-size:11px;padding:4px 10px" onclick="event.stopPropagation();window.__v3dns.openApp(${jsq(rec.target)})">Open →</button>`:''}
       </div>`;
     }).join('');
 
@@ -999,6 +1009,14 @@
     return { name: n, type: t, ref: r, days: d, myAddr };
   }
 
+  // Whose the name is now, asked on the chain: a record for somebody else's name would cost a fee and change nothing. → true: mine, false: free
+  async function _isMine(name, myAddr) {
+    const s = await bc()?.dns?.resolve?.(name, { force: true });
+    if (s?.status === 'UNKNOWN') throw new Error('It could not be checked whether the name is free. Try again in a minute.');
+    if (s?.status === 'ACTIVE' && s.owner !== myAddr) throw new Error('This name belongs to somebody else.');
+    return s?.status === 'ACTIVE';
+  }
+
   const _v3dnsApi = {
     tab(t) {
       _tab = t;
@@ -1018,7 +1036,7 @@
       const b = bc();
       let result = null;
       if (b?.dns?.resolve) {
-        result = await b.dns.resolve(inp, { force: true }).catch(() => null);
+        result = await b.dns.resolve(inp, { force: true }).catch(() => null) || { status: 'UNKNOWN', name: inp };   // not an answer is not "free"
       } else {
         // Fallback: use bc.data only (old behaviour)
         try {
@@ -1033,11 +1051,7 @@
       _loading = false;
       _resolveResult = result || { _notFound: true, status: 'AVAILABLE', name: inp };
       // Also populate browse cache
-      if (result && result.status !== 'AVAILABLE') {
-        _domains[inp] = { name: inp, target: result.targetRef, targetType: result.targetType,
-                          owner: result.owner, expiresAt: result.expiresAt, txid: result.txid,
-                          confirmed: result.confirmed, _source: result._source };
-      }
+      if (result && result.status !== 'AVAILABLE' && result.status !== 'UNKNOWN') _domains[inp] = { ...result, name: inp, target: result.targetRef };
       _renderBody();
       _loadSaleEscrows(inp);
     },
@@ -1046,10 +1060,7 @@
       _resolveInput = name.toLowerCase().replace(/\.bit$/,'');
       const rec = _domains[_resolveInput];
       if (rec) {
-        _resolveResult = { status: rec.expiresAt ? 'ACTIVE' : 'AVAILABLE', name: _resolveInput,
-                           targetType: rec.targetType, targetRef: rec.target || rec.targetRef,
-                           owner: rec.owner, expiresAt: rec.expiresAt, txid: rec.txid,
-                           confirmed: rec.confirmed, _source: rec._source };
+        _resolveResult = { ...rec, status: rec.status === 'AUCTION' ? 'AUCTION' : rec.expiresAt ? 'ACTIVE' : 'AVAILABLE', name: _resolveInput, targetRef: rec.targetRef || rec.target };
         _tab = 'resolve'; _renderBody();
         _loadSaleEscrows(_resolveInput);
       } else {
@@ -1114,7 +1125,7 @@
             <input id="v3dns-sell-days" class="v3dns-finp" type="number" value="30" style="width:80px"/>
           </div>
           <div style="display:flex;gap:8px;align-items:center">
-            <button class="v3dns-btn pri" onclick="window.__v3dns.submitSell('${esc(name)}')">📤 List → Outbox</button>
+            <button class="v3dns-btn pri" onclick="window.__v3dns.submitSell(${jsq(name)})">📤 List → Outbox</button>
             <button class="v3dns-btn ghost" onclick="document.getElementById('v3dns-inline-form').innerHTML=''">✕</button>
             <div id="v3dns-sell-status" class="v3dns-status"></div>
           </div>
@@ -1155,7 +1166,7 @@
             <input id="v3dns-xfer-addr" class="v3dns-finp" placeholder="1Abc..."/>
           </div>
           <div style="display:flex;gap:8px;align-items:center">
-            <button class="v3dns-btn pri" onclick="window.__v3dns.submitXfer('${esc(name)}')">📤 Transfer → Outbox</button>
+            <button class="v3dns-btn pri" onclick="window.__v3dns.submitXfer(${jsq(name)})">📤 Transfer → Outbox</button>
             <button class="v3dns-btn ghost" onclick="document.getElementById('v3dns-inline-form').innerHTML=''">✕</button>
             <div id="v3dns-xfer-status" class="v3dns-status"></div>
           </div>
@@ -1355,7 +1366,7 @@
           ${price>0?`Pay <b>${price/1e8} BSV</b> to previous owner <code>${esc((state.owner||'').slice(0,20))}…</code><br>Then register the name to yourself.`:'Name expired for free — just register it.'}
         </div>
         <div style="display:flex;gap:8px;flex-wrap:wrap">
-          <button class="v3dns-btn warn" onclick="window.__v3dns.confirmBuyAuction(${JSON.stringify(JSON.stringify({state, price}))})">
+          <button class="v3dns-btn warn" onclick="window.__v3dns.confirmBuyAuction(${jsq(JSON.stringify({state, price}))})">
             ⚡ Confirm Buy → Outbox
           </button>
           <button class="v3dns-btn ghost" onclick="document.getElementById('v3dns-inline-form').innerHTML=''">✕</button>
@@ -1398,7 +1409,8 @@
       el.textContent = '…';
       try {
         const res = await bc()?.dns?.resolve?.(_regName, { force: false });
-        if (!res || res.status === 'AVAILABLE') el.innerHTML = '<span class="v3dns-avail">✓ available</span>';
+        if (!res || res.status === 'UNKNOWN') el.textContent = 'not checked, try again';
+        else if (res.status === 'AVAILABLE') el.innerHTML = '<span class="v3dns-avail">✓ available</span>';
         else if (res.status === 'AUCTION') el.innerHTML = `<span class="v3dns-auction">⏳ auction ${(res.priceSats/1e8||0).toFixed(3)} BSV</span>`;
         else el.innerHTML = '<span class="v3dns-taken">✗ taken</span>';
       } catch { el.innerHTML = '?'; }
@@ -1432,14 +1444,13 @@
         // update() path (no expiry side-effect) whenever this wallet already
         // owns the name being submitted, matching what editTarget() always
         // promised it would do.
-        const existing = _domains[name];
-        const isOwnedEdit = existing && existing.owner === myAddr && existing.status !== 'AVAILABLE' && existing.status !== 'AUCTION';
+        const isOwnedEdit = await _isMine(name, myAddr);
         if (isOwnedEdit) await bc()?.dns?.update?.(name, type, ref);
         else await bc()?.dns?.register?.(name, type, ref, days);
         _regName = ''; _regTargetRef = ''; _regTargetType = 'profile'; _regDays = DNS_EPOCH_DAYS;
         st('✓ Added to Outbox → broadcast when ready');
         setTimeout(() => _renderBody(), 1500);
-      } catch(e) { st('Error: ' + (e?.message||e)); }
+      } catch(e) { st(e?.message||String(e)); }
     },
 
     editTarget(name) {
@@ -1472,31 +1483,18 @@
       if (!addr) { _toast('Connect wallet first'); return; }
       _myLoading = true; _renderBody();
       try {
-        // Check IDX address (WIF-derived) for DN|IDX records
-        const wif = bc()?.wallet?.getWif?.();
-        let idxAddr = null;
-        if (wif && bc()?.v2keys) {
-          const k = await bc().v2keys.deriveChildKey(wif, ':dns_index');
-          idxAddr = k?.address;
-        }
-        if (idxAddr) {
-          const txs = await bc()?.v2data?.fetchHistory?.(idxAddr, { fresh: true });
-          for (const { tx_hash } of (txs||[]).slice(0,20)) {
-            try {
-              const tx = await bc()?.v2data?.fetchTx?.(tx_hash);
-              for (const vout of tx?.vout||[]) {
-                const asm = vout?.scriptPubKey?.asm||'';
-                if (!asm.includes('OP_RETURN')) continue;
-                const d = bc()?.v2data?._decodeOpReturn?.(asm);
-                if (!d?.startsWith('DN|IDX|')) continue;
-                const p = d.split('|');
-                const n = (p[2]||'').toLowerCase();
-                if (n) _domains[n] = { name:n, owner:p[4]||addr, targetType:p[6]||'', targetRef:p[7]||'', target:p[7]||'', expiresAt:Number(p[5])||0, txid:tx_hash, _source:'chain' };
-              }
-            } catch {}
-          }
-        }
-        // Also filter from existing _domains
+        // Which names may be mine: my private list on the chain (address derived from the key), the index, and what is on the page. Whose each of
+        // them is now is asked one by one: a name may have been sold, or come with an app.
+        const b = bc(), names = new Set(Object.values(_domains).filter(d => d.owner === addr).map(d => String(d.name).toLowerCase())), wif = b.wallet.getWif?.();
+        for (const d of Object.values((await b.data?.fetch?.('dns', { force: true }).catch(() => null))?.domains || {})) if (d.owner === addr) names.add(String(d.name).toLowerCase());
+        for (const a of Object.values((await b.data?.fetch?.('apps').catch(() => null))?.apps || {})) if (a.deed && a.authorAddr === addr) for (const n of [a.dnsName, ...(a.deed.names || []).map(x => x.name)]) if (n) names.add(String(n).toLowerCase());
+        const idx = wif && b.v2keys ? (await b.v2keys.deriveChildKey(wif, ':dns_index').catch(() => null))?.address : '';
+        const rows = idx ? await b.v2data.fetchHistory(idx, { fresh: true }).catch(() => []) : [];
+        await Promise.all((rows || []).slice(-60).map(async r => {
+          const hex = await b.v2data.fetchTxHex(r.tx_hash || r.txid).catch(() => null), tx = hex && await b.txEnvelope.parse({ rawtx: hex }); if (!tx?.ok) return;
+          for (const x of tx.records) { const p = String(x.record || '').split('|'); if (p[0] === 'DN' && p[1] === 'IDX' && p[2]) names.add(p[2].toLowerCase()); }
+        }));
+        await Promise.all([...names].map(async n => { const s = await b.dns.resolve(n, { force: true }).catch(() => null); if (s?.owner) _domains[n] = { ...s, name: n, target: s.targetRef }; }));
       } catch {}
       _myLoading = false;
       _renderBody();
@@ -1506,6 +1504,7 @@
   function _renderBody() {
     const body = document.getElementById('v3dns-body');
     if (!body) { _render(); return; }
+    _root?.querySelectorAll('.v3dns-tab').forEach(b => b.classList.toggle('on', b.getAttribute('onclick').includes(`'${_tab}'`)));
     body.innerHTML = _renderTab();
   }
 
@@ -1606,8 +1605,7 @@
     if (kind !== 'register') throw new Error(`dns has no draft kind '${kind}' — the only kind is 'register'`);
     const v = _dnsValidateReg(fields || {});
     if (v.error) throw new Error(v.error);
-    const existing = _domains[v.name];
-    const isOwnedEdit = existing && existing.owner === v.myAddr && existing.status !== 'AVAILABLE' && existing.status !== 'AUCTION';
+    const isOwnedEdit = await _isMine(v.name, v.myAddr);
     // Same ownership branch submitRegister() uses — a same-owner REG resets
     // expiresAt and would silently SHORTEN a name's remaining life (BUG #18).
     if (isOwnedEdit) await bc()?.dns?.update?.(v.name, v.type, v.ref);

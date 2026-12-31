@@ -1841,7 +1841,7 @@
     if(!bc()?.dns?.resolve){ S.dnsStatus={ name, status:'UNAVAIL', msg:'bc.dns not available' }; render(); return; }
     S.dnsStatus={ name, status:'CHECKING' }; render();
     try{
-      const st=await bc().dns.resolve(name);
+      const st=await bc().dns.resolve(name); if(!st||st.status==='UNKNOWN') throw new Error('it could not be checked, try again in a minute');
       const me=myAddr();
       S.dnsStatus={ name, status:st.status==='AVAILABLE'?'AVAILABLE': st.owner===me?'OWNED_BY_ME':'TAKEN', owner:st.owner||'' };
     }catch(e){ S.dnsStatus={ name, status:'ERROR', msg:e?.message||String(e) }; }

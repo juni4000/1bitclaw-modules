@@ -2480,6 +2480,17 @@ if (!bc.spv) {
         return _spvFirst([async () => named('bitails', await _spvBitails('/block/height/' + n))],
           [async () => named('junglebus', await _spvJungleBusHeader(n)), async () => named('woc', await bc.v2data.wocGet('/block/height/' + n))]);
       },
+      // When the block at this height was made, in seconds. Asked where a rule depends on it (is a name's time over?), so nobody's guess will do.
+      async blockTime(height) {
+        const n = Number(height), good = (who, j) => { const t = Number(j?.time); if (!(t > 1.2e9) || Number(j.height) !== n) throw new Error(who + ' gives no time of block ' + n); return t; };
+        return _spvFirst([async () => good('junglebus', await _spvJungleBusHeader(n))], [async () => good('woc', await bc.v2data.wocGet('/block/height/' + n))]);
+      },
+      // The block a transaction is in, 0 = in none yet. Throws when nobody could say.
+      async txHeight(txid) {
+        const id = String(txid || '').toLowerCase(), good = (who, j, h) => { if (String(j?.id || j?.txid || '').toLowerCase() !== id) throw new Error(who + ' does not know ' + id); return Number(h) > 0 ? Number(h) : 0; };
+        return _spvFirst([async () => { const j = await _spvJson('junglebus', _SPV_JUNGLEBUS + 'transaction/get/' + id); return good('junglebus', j, j.block_height); }],
+          [async () => { const j = await bc.v2data.wocGet('/tx/' + id, { fresh: true }); return good('woc', j, j.blockheight); }]);
+      },
       // The other way round: BEEF names a block by its height. 0 = nobody told.
       async blockHeight(hash) {
         const id = String(hash || '').toLowerCase(), known = await _spvHeaders.get(id)?.catch(() => null);
@@ -9362,6 +9373,7 @@ if (!bc.dns) {
     const _DNS_TTL      = 120_000;  // 2 min
     const _DNS_FEED_TAG = '#DNS';   // global discovery feed
 
+    // names:begin — the rules of .bit names; gen-core-mirrors.mjs copies this block to infra/lib/dns-core.cjs, so the index decides the same way.
     function _normDns(name) {
       return String(name || '').toLowerCase().trim().replace(/\.bit$/, '');
     }
@@ -9372,95 +9384,86 @@ if (!bc.dns) {
       const p = raw.split('|');
       const sub = (p[1] || '').toUpperCase();
       const base = { subtype: sub, name: _normDns(p[2] || ''), txid: txid || '', blockHeight: Number(blockHeight || 0), status: status || 'confirmed' };
+      if (!/^[\p{L}\p{N}._-]{1,64}$/u.test(base.name)) return null;   // what a /d/<name> address can be; anything else is not a name, and must not reach a page
       if (sub === 'REG')   return { ...base, ownerAddr: p[3]||'', targetType: p[4]||'', targetRef: p[5]||'', iconRef: p[6]||'', createdAt: Number(p[7]||0), expiresAt: Number(p[8]||0) };
       if (sub === 'UPD')   return { ...base, ownerAddr: p[3]||'', targetType: p[4]||'', targetRef: p[5]||'', iconRef: p[6]||'', timestamp: Number(p[7]||0) };
       if (sub === 'RENEW') return { ...base, ownerAddr: p[3]||'', newExpiresAt: Number(p[4]||0), timestamp: Number(p[5]||0) };
       if (sub === 'XFER')  return { ...base, fromAddr: p[3]||'', toAddr: p[4]||'', priceSats: Number(p[5]||0), timestamp: Number(p[6]||0) };
       if (sub === 'SELL')  return { ...base, ownerAddr: p[3]||'', priceSats: Number(p[4]||0), until: Number(p[5]||0), timestamp: Number(p[6]||0) };
+      if (sub === 'BIND')  return { ...base, ownerAddr: p[3]||'', origin: p[4]||'', appId: p[5]||'', timestamp: Number(p[6]||0) };
+      if (sub === 'BUY')   return { ...base, buyerAddr: p[3]||'', priceSats: Number(p[4]||0), timestamp: Number(p[5]||0) };
+      if (sub === 'NOTICE') return { ...base, kind: p[3]||'', deadline: Number(p[4]||0), timestamp: Number(p[5]||0) };
       if (sub === 'IDX')   return { ...base, stateTxid: p[3]||'', ownerAddr: p[4]||'', expiresAt: Number(p[5]||0), targetType: p[6]||'', targetRef: p[7]||'', timestamp: Number(p[8]||0) };
       return null;
     }
 
-    // Collapse list of DN records → current state
-    function _resolveState(name, records) {
-      const n = _normDns(name);
-      let s = { name: n, owner: '', targetType: '', targetRef: '', iconRef: '', createdAt: 0, expiresAt: 0, txid: '', sale: null, confirmed: true };
-      const sorted = [...records].filter(r => r?.name === n).sort((a, b) => a.blockHeight - b.blockHeight || (a.txid||'').localeCompare(b.txid||''));
-      for (const r of sorted) {
-        // BUG #18 (found live, Act 15 continuation — static audit for a
-        // DIFFERENT bug class than the genesis-dummy family): this REG branch
-        // used to fire unconditionally, with zero ownership check — unlike
-        // every sibling branch below (UPD/RENEW already guard on
-        // `!s.owner || s.owner === r.ownerAddr`). Since resolve() treats
-        // chain-scanned records as authoritative source of truth whenever the
-        // anchor has ANY records (not merely a fallback — see resolve()'s "1.
-        // Worker snapshot" vs "2. Blockchain direct scan (authoritative)"
-        // comments a few lines above), this fold IS what every client uses to
-        // decide who owns a name in normal operation. Net effect: ANY wallet
-        // could hijack an already-owned, non-expired .bit name just by
-        // broadcasting its own DN|REG|<name>|<attackerAddr>|... to the
-        // domain's public anchor address — the newest REG by block height
-        // always won, unconditionally overwriting s.owner (plus silently
-        // resetting createdAt/expiresAt too). Confirmed this is also what
-        // dns.js's own editTarget()->submitRegister() UI path does by
-        // accident (it always calls bc.dns.register(), never bc.dns.update(),
-        // even when editing an owned name's target) — same underlying gap,
-        // a client-side symptom of the missing guard, not a separate bug.
-        // Fix: only accept a REG as authoritative if the name is currently
-        // unowned, already expired as of this REG's own createdAt (the
-        // legitimate auction-reclaim case — buyAuction() above literally just
-        // calls register() again on an expired name and relies on this fold
-        // accepting it), or the REG's owner already matches the existing
-        // owner (harmless re-register-your-own-name case, needed so the
-        // dns.js UI bug above doesn't start silently no-op'ing instead of
-        // extending/updating as a user would reasonably expect).
-        const regOk = r.subtype === 'REG' && (!s.owner || (s.expiresAt > 0 && s.expiresAt < r.createdAt) || s.owner === r.ownerAddr);
-        if (regOk)  { s.owner = r.ownerAddr; s.targetType = r.targetType; s.targetRef = r.targetRef; s.iconRef = r.iconRef; s.createdAt = r.createdAt; s.expiresAt = r.expiresAt; s.txid = r.txid; }
-        else if (r.subtype === 'UPD'   && (!s.owner || s.owner === r.ownerAddr)) { s.targetType = r.targetType||s.targetType; s.targetRef = r.targetRef||s.targetRef; s.iconRef = r.iconRef||s.iconRef; s.txid = r.txid; }
-        else if (r.subtype === 'RENEW' && (!s.owner || s.owner === r.ownerAddr)) { s.expiresAt = r.newExpiresAt||s.expiresAt; s.txid = r.txid; }
-        // BUG #18 continued: XFER had the identical gap — s.owner = r.toAddr
-        // unconditionally, never checking r.fromAddr against the CURRENT
-        // owner. A forged DN|XFER|<name>|<anyFromAddr>|<attackerAddr>|... on
-        // the anchor would silently steal ownership the same way. Now only
-        // accepted when the claimed source actually matches who the fold
-        // currently believes owns the name (or ownership is unset, matching
-        // the same-shape guard already used for UPD/RENEW above).
-        else if (r.subtype === 'XFER' && (!s.owner || s.owner === r.fromAddr)) { s.owner = r.toAddr||s.owner; s.txid = r.txid; }
-        else if (r.subtype === 'SELL') { s.sale = r; }
-        if (r.status === '0conf') s.confirmed = false;
+    /**
+     * Whose a name is. records: everything written at its address, as _parseDN gives it, each with `signer`: the address PROVEN to have signed the
+     * transaction (bc.txEnvelope.provenSender, infra/lib/tx-sender.mjs), '' = nobody can be named. A record counts only if the address it speaks
+     * for signed it and owned the name at that moment. Until 2026-12-31 the text alone was believed, and one record by anybody took any name.
+     *
+     * DN|BIND ties a name to the certificate of an app (nft-core.js), for good: from then on whoever holds that NFT owns the name, so one purchase
+     * hands over both. A tied name cannot be transferred or sold by itself and its time cannot be shortened; it comes loose only by running out.
+     *
+     * Time is the time of the block, never the one written in the record. What the caller has to look up comes back in `need`; ask again with it:
+     *   timeOf(height) → seconds     certOf(origin) → { appId, at(height) → holder when that block was over; at(0) → now } | null = no such certificate
+     */
+    function _foldDN(name, records, { now = Math.floor(Date.now() / 1000), timeOf = () => undefined, certOf = () => undefined } = {}) {
+      const s = { name: _normDns(name), owner: '', bound: null, targetType: '', targetRef: '', iconRef: '', createdAt: 0, expiresAt: 0, txid: '', sale: null, notices: [], blockHeight: 0, confirmed: true };
+      const heights = new Set(), certs = new Set(), at = r => (r.blockHeight > 0 ? r.blockHeight : Infinity), ts = r => r.createdAt || r.timestamp || 0;   // not in a block yet = after everything that is
+      const cert = o => { const c = certOf(o); if (c === undefined) certs.add(o); return c || null; }, holder = h => (s.bound ? cert(s.bound.origin)?.at(h) || '' : s.owner);
+      const over = r => { if (!(s.expiresAt > 0)) return false; if (!(r.blockHeight > 0)) return s.expiresAt < now; const t = timeOf(r.blockHeight); if (t === undefined) heights.add(r.blockHeight); return s.expiresAt < t; };
+      const order = (records || []).filter(r => r?.name === s.name).sort((a, b) => (at(a) === at(b) ? 0 : at(a) - at(b)) || ts(a) - ts(b) || (a.txid < b.txid ? -1 : 1));
+      for (const r of order) {
+        if (r.subtype === 'NOTICE') { s.notices.push(r); continue; }
+        if (r.signer === undefined) throw new Error('who signed ' + r.txid + ' is not known');
+        const who = r.signer, h = Math.max(0, r.blockHeight); if (!who || who !== (r.fromAddr || r.ownerAddr)) continue;
+        const mine = holder(h) === who;
+        if (r.subtype === 'REG') {
+          if (!(r.expiresAt > 0) || (s.owner && !mine && !over(r))) continue;                      // free, one's own, or its time is over
+          if (!mine) { s.bound = null; s.sale = null; s.expiresAt = 0; }
+          s.owner = who; s.targetType = r.targetType; s.targetRef = r.targetRef; s.iconRef = r.iconRef; s.createdAt = r.createdAt; s.expiresAt = Math.max(s.expiresAt, r.expiresAt);
+        } else if (!mine) continue;
+        else if (r.subtype === 'UPD') { s.targetType = r.targetType || s.targetType; s.targetRef = r.targetRef || s.targetRef; s.iconRef = r.iconRef || s.iconRef; }
+        else if (r.subtype === 'RENEW') s.expiresAt = Math.max(s.expiresAt, r.newExpiresAt || 0);
+        else if (s.bound) continue;
+        else if (r.subtype === 'SELL') { s.sale = r; continue; }
+        else if (r.subtype === 'XFER') { if (!/^1[1-9A-HJ-NP-Za-km-z]{25,34}$/.test(r.toAddr)) continue; s.owner = r.toAddr; s.sale = null; }
+        else if (r.subtype === 'BIND') {
+          const c = cert(r.origin); if (!c || c.appId !== r.appId || c.at(h) !== who) continue;       // only to a certificate one holds
+          s.bound = { origin: r.origin, appId: r.appId, txid: r.txid, confirmed: h > 0 }; s.targetType = 'app'; s.targetRef = r.appId; s.sale = null;
+        } else continue;
+        s.txid = r.txid; s.blockHeight = Math.max(s.blockHeight, h); s.confirmed = s.confirmed && h > 0;
       }
-      if (!s.owner && !s.targetRef) return { status: 'AVAILABLE', name: n, targetType: '', targetRef: '', confirmed: true, _source: '' };
-      const nowSec = Date.now() / 1000;
-      if (s.expiresAt > 0 && s.expiresAt < nowSec) return { ...s, status: 'EXPIRED' };
-      return { ...s, status: 'ACTIVE' };
+      if (s.bound) s.owner = holder(0) || s.owner;
+      return { ...s, need: { heights: [...heights], certs: [...certs] } };
     }
+    // names:end
 
-    // Fetch all DN| records from a single BSV address via bc.v2data
-    async function _scanAddress(addr, limit = 40) {
-      if (!addr || !bc.v2data) return [];
-      const records = [];
-      try {
-        const txs = await bc.v2data.fetchHistory(addr, { fresh: true });
-        // slice(-limit): fetchHistory is ascending-by-height, so the old
-        // slice(0, limit) here read the OLDEST 40 DN| records of the anchor —
-        // a name whose registration/update landed after that point was
-        // invisible to the chain path (see _chainFetch's note above).
-        const recent = (txs || []).slice(-limit).reverse();
-        await Promise.all(recent.map(async ({ tx_hash }) => {
-          try {
-            const tx = await bc.v2data.fetchTx(tx_hash, { fresh: false });
-            for (const vout of tx?.vout || []) {
-              if ((vout.value ?? vout.satoshis ?? 1) !== 0) continue;
-              const asm = vout.scriptPubKey?.asm || '';
-              if (!asm.includes('OP_RETURN')) continue;
-              const decoded = bc.v2data._decodeOpReturn?.(asm);
-              const rec = _parseDN(decoded, tx_hash, tx.blockheight || tx.height || 0, 'confirmed');
-              if (rec) records.push(rec);
-            }
-          } catch {}
-        }));
-      } catch {}
-      return records;
+    // One name as the chain has it → the state, or null when something could not be read: then nobody may say that the name is free or whose it is.
+    const _dnsHex = async t => await bc.v2data.fetchTxHex(t).catch(() => null) || (await bc.v2data.fetchBulkHex?.([t]).catch(() => null))?.[t] || null;
+    const _blockTimes = new Map();   // height → seconds; a block does not change
+    async function _nameFromChain(name, addr) {
+      const path = '/address/' + addr, records = [], certs = new Map();
+      const rows = p => { const l = Array.isArray(p) ? p : p?.result; if (p !== null && !Array.isArray(l)) throw new Error('no list'); return l || []; };   // null = 404: nothing was ever written there
+      const list = await bc.v2data.wocGet(path + '/confirmed/history?height=0&limit=1000', { fresh: true }).then(rows).catch(() => bc.v2data.wocGet(path + '/history', { fresh: true }).then(rows)).catch(() => null);
+      if (!list) return null;
+      const mined = [...new Map(list.filter(r => r.height > 0).map(r => [r.tx_hash || r.txid, r.height]))]; if (mined.length > 120) return null;   // somebody floods it: the index has read them all
+      const all = await Promise.all(mined.map(async ([txid, height]) => {
+        const hex = await _dnsHex(txid), tx = hex && await bc.txEnvelope.parse({ rawtx: hex }); if (!tx?.ok || tx.txid !== txid) return false;
+        const rec = _parseDN(tx.records.map(x => String(x.record || '')).find(t => /^[A-Z_][A-Z0-9_]*\|/.test(t)), txid, height, 'confirmed'); if (!rec) return true;
+        try { rec.signer = await bc.txEnvelope.provenSender(hex) || ''; } catch { return false; }
+        records.push(rec); return true;
+      }));
+      if (all.includes(false)) return null;
+      for (let i = 0; i < 12; i++) {
+        const s = _foldDN(name, records, { timeOf: h => _blockTimes.get(h), certOf: o => certs.get(o) }); if (!s.need.heights.length && !s.need.certs.length) return s;
+        try {
+          await Promise.all([...s.need.heights.map(async h => _blockTimes.set(h, await bc.spv.blockTime(h))),
+            ...s.need.certs.map(async o => certs.set(o, await bc.appStore.certificate(records.find(r => r.origin === o).appId, o)))]);
+        } catch { return null; }
+      }
+      return null;
     }
 
     bc.dns = {
@@ -9479,9 +9482,10 @@ if (!bc.dns) {
       },
 
       // Resolve a DNS name:
-      //   1. Worker snapshot (bc.data, 15s timeout) — fast
+      //   1. Worker snapshot (bc.data, 15s timeout) — fast; chainOnly leaves it out
       //   2. Blockchain scan of domain anchor — authoritative, always runs
-      //   Chain result wins if it has records.
+      //   Chain result wins if it knows an owner. When the chain could not be read and the index does not know the name either, the status is
+      //   UNKNOWN: neither "free" nor "taken".
       async resolve(name, opts = {}) {
         const n = _normDns(name);
         if (!n) return null;
@@ -9492,29 +9496,26 @@ if (!bc.dns) {
 
         // 1. Worker snapshot (fast path)
         let workerState = null;
-        try {
+        if (!opts.chainOnly) try {
           const snap = await bc.data?.fetch('dns', { force: !!opts.force });
-          const d = snap?.domains?.[n];
+          const d = snap?.domains && Object.hasOwn(snap.domains, n) ? snap.domains[n] : null;
           if (d) workerState = { ...d, _source: 'worker' };
         } catch {}
 
         // 2. Blockchain direct scan (authoritative)
-        let chainRecords = [];
-        const addr = await this.anchor(n);
-        if (addr) {
-          chainRecords = await _scanAddress(addr);
-        }
+        const addr = await this.anchor(n), chain = addr ? await _nameFromChain(n, addr) : null;
 
         let result;
-        if (chainRecords.length > 0) {
+        if (chain?.owner) {
           // Chain is source of truth
-          result = _resolveState(n, chainRecords);
-          result._source = 'chain';
-          result._anchor = addr;
+          result = { ...chain, status: chain.expiresAt < Date.now() / 1000 ? 'EXPIRED' : 'ACTIVE', _source: 'chain', _anchor: addr };
+          if (result.sale && result.sale.until * 1000 <= Date.now()) result.sale = null;
         } else if (workerState) {
           // Worker fills the gap when chain scan finds nothing (a name registered minutes ago, or a provider that is down).
           // The index says OWNED where the chain path says ACTIVE or EXPIRED: one word for one thing, or callers miss their own name.
           result = workerState.status === 'OWNED' ? { ...workerState, status: workerState.expiresAt > 0 && workerState.expiresAt < Date.now() / 1000 ? 'EXPIRED' : 'ACTIVE' } : workerState;
+        } else if (!chain) {
+          return { status: 'UNKNOWN', name: n, targetType: '', targetRef: '', confirmed: false, _source: '', _anchor: addr };   // not kept: the next call asks again
         } else {
           result = { status: 'AVAILABLE', name: n, targetType: '', targetRef: '', confirmed: true, _source: 'chain', _anchor: addr };
         }
@@ -9624,6 +9625,27 @@ if (!bc.dns) {
         });
       },
 
+      async _notBound(n) {
+        if ((await this.resolve(n))?.bound) throw new Error(`${n}.bit goes with the certificate of its app: sell or send the certificate, the name moves with it`);
+      },
+
+      // Queue DN|BIND — from then on the name belongs to whoever holds the certificate `origin` of the app (see _foldDN). It cannot be undone.
+      async bind(name, origin, appId) {
+        const n = _normDns(name), me = bc.wallet?.getAddress?.();
+        if (!n || !me) throw new Error('Connect a wallet first');
+        const s = await this.resolve(n, { force: true });
+        if (s.status === 'UNKNOWN') throw new Error('It could not be checked whose name this is. Try again in a minute.');
+        if (s.bound) throw new Error(`${n}.bit already goes with a certificate`);
+        if (s.status !== 'ACTIVE' || s.owner !== me) throw new Error(`This wallet does not own ${n}.bit`);
+        const c = await bc.appStore.certificate(appId, origin); if (!c || c.at(0) !== me) throw new Error('This wallet does not hold the certificate of the app');
+        this.invalidate(n);
+        return bc.outbox.addDraft({
+          id: 'dns_bind_' + Date.now().toString(36), label: `${n}.bit goes with the app from now on: whoever holds its certificate owns the name`,
+          record: `DN|BIND|${n}|${me}|${origin}|${appId}|${Math.floor(Date.now() / 1000)}`, anchors: [await this.anchor(n), this.globalFeed()].filter(Boolean),
+          source: 'v3-dns', step: 'dns:bind', meta: { dnsName: n, action: 'bind', origin, appId, agentHold: true },
+        });
+      },
+
       // Queue DN|SELL — list name for sale
       async sell(name, priceSats, days = 30) {
         const n = _normDns(name);
@@ -9631,6 +9653,7 @@ if (!bc.dns) {
         if (!n || !ownerAddr || !priceSats) return null;
         const ts = Math.floor(Date.now() / 1000);
         const until = ts + days * 86400;
+        await this._notBound(n);
         const record = `DN|SELL|${n}|${ownerAddr}|${priceSats}|${until}|${ts}`;
         const anchors = [await this.anchor(n), this.globalFeed()].filter(Boolean);
         return bc.outbox?.addDraft?.({
@@ -9647,6 +9670,7 @@ if (!bc.dns) {
         const ownerAddr = bc.wallet?.getAddress?.();
         if (!n || !ownerAddr || !toAddr) return null;
         const ts = Math.floor(Date.now() / 1000);
+        await this._notBound(n);
         const record = `DN|XFER|${n}|${ownerAddr}|${toAddr}|0|${ts}`;
         const anchors = [await this.anchor(n), this.globalFeed()].filter(Boolean);
         this.invalidate(n);
@@ -9663,6 +9687,9 @@ if (!bc.dns) {
         const n = _normDns(name);
         const buyerAddr = bc.wallet?.getAddress?.();
         if (!n || !buyerAddr) return null;
+        const s = await this.resolve(n, { force: true });   // money goes out first: not for a name that was renewed or taken meanwhile
+        if (s.status === 'UNKNOWN') throw new Error('It could not be checked whether the name is still free. Try again in a minute.');
+        if (s.status === 'ACTIVE') throw new Error(`${n}.bit is taken: it was renewed or registered`);
         // Pay old owner (payout_intent)
         if (oldOwnerAddr && priceSats > 0) {
           await bc.outbox?.addDraft?.({
@@ -11737,7 +11764,7 @@ if (!bc.lightIndex) bc.lightIndex = (() => {
       const [t, n] = origin.split('_'), known = new Map(), view = async id => { if (!known.has(id)) { const v = N.view(await read(id)); if (v.txid !== id) throw new Error('a record came back wrong, try again in a minute'); known.set(id, v); } return known.get(id); };
       const v0 = await view(t), d = N.deedOf(v0); if (!d || d.origin !== origin || d.appId !== appId) return null;
       const told = (await Promise.all([...new Set(hint || [])].filter(x => /^[0-9a-f]{64}$/.test(x) && x !== t).slice(0, 80).map(x => view(x).catch(() => null)))).filter(Boolean);
-      let where = N.openNft(v0, Number(n)); const holders = []; if (!where) return null; if (where.owner) holders.push(where.owner);
+      let where = N.openNft(v0, Number(n)); const holders = [], moves = []; if (!where) return null; const held = id => { if (where.owner) holders.push(where.owner); moves.push({ txid: id, owner: where.owner || '' }); }; held(t);
       for (let k = 0; k < 200 && where.kind !== 'gone'; k++) {
         let v = told.find(x => x.inputs.some(i => i.outpoint === where.outpoint));
         if (!v) {
@@ -11750,9 +11777,9 @@ if (!bc.lightIndex) bc.lightIndex = (() => {
         }
         const at = v.inputs.findIndex(i => i.outpoint === where.outpoint); let before = 0;
         for (const i of v.inputs.slice(0, at)) { const [a, b] = i.outpoint.split('_'); before += (await view(a)).outputs[Number(b)].sats; }
-        where = N.step(where, v, before).where; if (where.owner) holders.push(where.owner);
+        where = N.step(where, v, before).where; held(v.txid);
       }
-      return { minter: d.minter, holders, last: holders[holders.length - 1] || d.minter };
+      return { minter: d.minter, holders, last: holders[holders.length - 1] || d.minter, moves };
     }
     const _setBuy = (id, v) => { try { localStorage.setItem(BUYS, JSON.stringify({ ..._buys(), [id]: { ..._buys()[id], ...v } })); } catch {} };
     bc.appStore = {
@@ -11760,6 +11787,16 @@ if (!bc.lightIndex) bc.lightIndex = (() => {
       // What the author asks for every NFT made in the app: whole US cents, 1 to 50 (manifest `mintFee: { cents }`). Anything else is no fee.
       mintFee: m => { const n = m?.mintFee?.cents; return Number.isSafeInteger(n) && n > 0 && n <= 50 ? n : 0; },
       startTrial(appId) { _setBuy(appId, { trialAt: Date.now() }); },
+      // The certificate `origin` of the app and who held it when → { appId, at(height): the holder when that block was over, at(0): now } | null = there is
+      // no such certificate. For the names that go with it (_foldDN). Throws when it cannot be read.
+      async certificate(appId, origin) {
+        const read = async txid => { const hex = await bc.v2data.fetchTxHex(txid).catch(() => null); if (!hex) throw new Error('a record could not be read, try again in a minute'); return hex; };
+        const rows = new Map(((await bc.v2data.fetchHistory(bc.util.addressFromHashtag('#appdeed_' + appId), { fresh: true, zeroConf: true })) || []).map(r => [r.tx_hash || r.txid, r.height > 0 ? r.height : 0]));
+        const list = (await Promise.resolve(bc.data?.fetch?.('apps')).catch(() => null))?.apps, path = list && Object.hasOwn(list, appId) && list[appId].deed?.origin === origin ? list[appId].deed.path : [];
+        const d = await _deed(appId, origin, [...rows.keys(), ...(path || [])], read); if (!d) return null;
+        const moves = await Promise.all(d.moves.map(async m => ({ owner: m.owner, h: rows.get(m.txid) || await bc.spv.txHeight(m.txid) })));
+        return { appId, at: h => window.bc_nft.ownerAt(d.minter, moves, h) };
+      },
       // Who owns an app now, and so who is paid: whoever signed its manifest, or, once the app has a certificate (an NFT, Build App → My apps →
       // Sell), whoever holds that. The list of apps only says which NFT it is; who made it and who holds it are read from its transactions, and
       // it counts only if the signer of the manifest made it or held it. → { addr, owners: everybody who ever owned it, deed: origin | null }
