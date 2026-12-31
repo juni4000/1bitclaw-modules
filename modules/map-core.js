@@ -18,6 +18,8 @@
 
   if (window.BitClawMapCore) return; // already loaded
 
+  const esc = s => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+
   /* ── Geohash utilities ────────────────────────────────────────────────────── */
   const CHARS = '0123456789bcdefghjkmnpqrstuvwxyz';
   const PRECISIONS = [8, 6, 4, 2];
@@ -344,7 +346,7 @@
         if (opts.labelAll && showLabels !== false) {
           L.marker([d.lat, d.lon], {
             icon: L.divIcon({
-              html: `<div style="font-size:11px;font-weight:400;font-family:${GH_LABEL_FONT};color:#98a1b0;opacity:.9;text-align:center;pointer-events:none;text-shadow:0 1px 2px rgba(0,0,0,.85)">${cell.hash}</div>`,
+              html: `<div style="font-size:11px;font-weight:400;font-family:${GH_LABEL_FONT};color:#98a1b0;opacity:.9;text-align:center;pointer-events:none;text-shadow:0 1px 2px rgba(0,0,0,.85)">${esc(cell.hash)}</div>`,
               className: '', iconSize: [110, 15], iconAnchor: [55, 7.5],
             }),
             interactive: false,
@@ -387,7 +389,7 @@
           icon: L.divIcon({
             html: `<div style="display:flex;gap:5px;align-items:center;justify-content:center;pointer-events:none;white-space:nowrap">
               <span style="font-size:11px;font-weight:700;font-family:${GH_LABEL_FONT};color:${cAccent};text-shadow:0 1px 2px rgba(0,0,0,.9)">${cell.count}</span>
-              <span ${opts.labelAll ? '' : 'class="pro-only"'} style="font-size:11px;font-weight:400;font-family:${GH_LABEL_FONT};color:#a6afbd;text-shadow:0 1px 2px rgba(0,0,0,.85)">${cell.hash}</span>
+              <span ${opts.labelAll ? '' : 'class="pro-only"'} style="font-size:11px;font-weight:400;font-family:${GH_LABEL_FONT};color:#a6afbd;text-shadow:0 1px 2px rgba(0,0,0,.85)">${esc(cell.hash)}</span>
             </div>`,
             className: '',
             iconSize: [140, 16],
@@ -484,7 +486,6 @@
    * Build rich popup HTML for an item.
    */
   function buildPopup(item) {
-    const esc = s => String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
     const kind = item.kind || '';
     const col = KIND_COLORS[kind] || KIND_COLORS.default;
     const icon = CATEGORY_ICONS[item.cat] || CATEGORY_ICONS[kind] || '📍';

@@ -1892,7 +1892,7 @@
         : '';
       return `<div class="wfi-mine-item" data-nav-board="${esc(w.boardId)}" data-nav-wf="${esc(wfId)}">
         <div class="wfi-mine-top"><span>${esc(w.title || wfId)}</span>${stuckBadge}<span class="wfi-mine-status" style="color:${color}">${esc(s.status)}</span></div>
-        <div class="wfi-mine-sub">Owner · ${esc(s.text)}${progressBit} · ${w.stepsCount || '?'} step(s) total${whenStr ? ' · ' + esc(whenStr) : ''}</div>
+        <div class="wfi-mine-sub">Owner · ${esc(s.text)}${progressBit} · ${esc(w.stepsCount || '?')} step(s) total${whenStr ? ' · ' + esc(whenStr) : ''}</div>
         <div class="wfi-mine-sub" style="opacity:.6;font-family:monospace">${esc(wfId)}</div>
         <div class="wfi-mine-funds" data-funds-wf="${esc(wfId)}">
           <button type="button" class="wfi-funds-btn" data-check-funds="${esc(wfId)}" onclick="event.stopPropagation()">💰 Check funds</button>
@@ -1920,7 +1920,7 @@
       return `<div class="wfi-mine-item" data-nav-invite="${esc(a.txid || '')}" data-nav-board="${esc(w.boardId || '')}" data-fallback-wf="${esc(a.wfId)}" data-fallback-run="${esc(a.runId)}" data-fallback-step="${esc(a.stepIdx)}">
         <div class="wfi-mine-top"><span class="wfi-mine-label" data-label-txid="${esc(a.txid || '')}">${esc(stepLabel)}</span>${statusChip}</div>
         <div class="wfi-mine-sub">Assigned to you${whenStr ? ' · ' + esc(whenStr) : ''}${queuedNote}</div>
-        <div class="wfi-mine-sub" style="opacity:.6;font-family:monospace" data-wf-name="${esc(a.wfId)}">${esc(a.wfId)} · step ${a.stepIdx}</div>
+        <div class="wfi-mine-sub" style="opacity:.6;font-family:monospace" data-wf-name="${esc(a.wfId)}">${esc(a.wfId)} · step ${esc(a.stepIdx)}</div>
       </div>`;
     }
 
@@ -1985,7 +1985,7 @@
         const unreadNote = (result.fundUnreadable || result.fundUnpriced)
           ? `<div class="wfi-mine-sub" style="color:#f7931a">⚠ ${result.fundUnreadable ? result.fundUnreadable + ' deposit transaction(s) could not be read' : ''}${result.fundUnreadable && result.fundUnpriced ? '; ' : ''}${result.fundUnpriced ? result.fundUnpriced + ' deposit(s) not priced — the runner address is unknown here' : ''} — the funded figure may be understated.</div>` : '';
         holder.innerHTML = `
-          <div class="wfi-mine-sub">Funded ${sat(result.fundedSats)} (${result.fundCount}) · Paid ${sat(result.paidSats)} (${result.paidCount})
+          <div class="wfi-mine-sub">Funded ${sat(result.fundedSats)} (${esc(result.fundCount)}) · Paid ${sat(result.paidSats)} (${esc(result.paidCount)})
             · <b style="color:${remainColor}">In transit: ${sat(result.remainingSats)}</b></div>
           ${overpaidNote}${noFundNote}${unreadNote}`;
       };

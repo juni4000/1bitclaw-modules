@@ -305,7 +305,7 @@
           const x = left + 8 + l.track * TRACK;
           pts = [[l.side === 'l' ? a.l : a.r, row.y], [x, row.y], [x, y], [b.x, y], [b.x, b.t - 1]];
         }
-        return `<path class="fm-e-${l.cls}" data-a="${l.from}" data-b="${l.to}" d="${path(pts)}" marker-end="url(#fm-arr-${l.cls})"></path>`;
+        return `<path class="fm-e-${l.cls}" data-a="${esc(l.from)}" data-b="${esc(l.to)}" d="${path(pts)}" marker-end="url(#fm-arr-${l.cls})"></path>`;
       });
       svg.setAttribute('width', grid.scrollWidth); svg.setAttribute('height', grid.scrollHeight);
       svg.innerHTML = `<defs>${['next', 'route', 'late', 'fail'].map(c => `<marker id="fm-arr-${c}" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="5" markerHeight="5" orient="auto"><path class="fm-e-${c}" d="M0,0 L8,4 L0,8 z"></path></marker>`).join('')}</defs>${out.join('')}`;

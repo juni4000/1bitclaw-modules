@@ -830,11 +830,11 @@ Your own app may write any text. Start it with a word of your own.
     // counted by the indexer (app.hijackAttempts in the snapshot) or by the
     // client-side chain-fallback parse (_parseAppRecords above).
     const hijackBadge = (app.hijackAttempts || 0) > 0
-      ? `<span title="${app.hijackAttempts} republish attempt(s) from a different address were rejected (anti-hijack). The listed version is by the owner of the app." style="background:rgba(248,81,73,.15);color:var(--c-red,#f85149);border-radius:99px;padding:1px 7px;font-size:9px;font-weight:700">⚠ contested</span>`
+      ? `<span title="${_esc(app.hijackAttempts)} republish attempt(s) from a different address were rejected (anti-hijack). The listed version is by the owner of the app." style="background:rgba(248,81,73,.15);color:var(--c-red,#f85149);border-radius:99px;padding:1px 7px;font-size:9px;font-weight:700">⚠ contested</span>`
       : '';
     // Phase 5.2 — anonymous APP_INSTALL| pings counted by the indexer on #app_<txid12>
     const installsBadge = (app.installs || 0) > 0
-      ? `<span title="Anonymous install pings seen on this app's anchor" style="background:rgba(63,185,80,.12);color:var(--c-green,#3fb950);border-radius:99px;padding:1px 7px;font-size:9px;font-weight:700">⬇ ${app.installs}</span>`
+      ? `<span title="Anonymous install pings seen on this app's anchor" style="background:rgba(63,185,80,.12);color:var(--c-green,#3fb950);border-radius:99px;padding:1px 7px;font-size:9px;font-weight:700">⬇ ${_esc(app.installs)}</span>`
       : '';
     // Phase 3.3 — DNS trust badge in Browse cards too (was detail-only):
     // rendered as a neutral chip first, then upgraded async by
@@ -931,8 +931,8 @@ Your own app may write any text. Start it with a word of your own.
         ${_onSale(app) ? `<div style="background:rgba(63,185,80,.08);border:1px solid rgba(63,185,80,.35);border-radius:8px;padding:10px 12px;margin:8px 0;font-size:13px"><b>This app is for sale: ${_money(_onSale(app))}</b><div class="v3ab-hint" style="margin:4px 0 8px">Whoever buys it publishes its next versions and gets its income.${app.deed.names?.length ? ` The name ${app.deed.names.slice(0, 3).map(n => _esc(n.name) + '.bit').join(', ')} goes with it.` : ''}</div><a class="v3ab-btn v3ab-btn--primary" style="text-decoration:none;display:inline-block" href="${_nftHref(app.deed.origin)}" onclick="return __v3ab_nft(${jsq(app.deed.origin)},event)">See the offer</a></div>`
           : app.deed?.origin ? `<div class="v3ab-hint" style="margin-bottom:6px">The app is an NFT: <a href="${_nftHref(app.deed.origin)}" onclick="return __v3ab_nft(${jsq(app.deed.origin)},event)" style="color:var(--c-accent)">its certificate</a></div>` : ''}
         <div class="v3ab-hint" style="margin-bottom:6px">Runs in a closed frame: it cannot see your key or this site’s data. Anything it wants to publish waits for you in the Outbox.</div>
-        ${(app.hijackAttempts || 0) > 0 ? `<div style="font-size:11px;margin-bottom:6px;background:rgba(248,81,73,.08);border:1px solid rgba(248,81,73,.3);border-radius:6px;padding:6px 10px;color:var(--c-red,#f85149)">⚠ ${app.hijackAttempts} republish attempt(s) for this appId from a different address were rejected (anti-hijack). You are seeing the original author's version.</div>` : ''}
-        ${(app.installs || 0) > 0 ? `<div style="font-size:12px;margin-bottom:6px;color:var(--c-text2,#8b949e)">⬇ ${app.installs} anonymous install ping${app.installs > 1 ? 's' : ''}</div>` : ''}
+        ${(app.hijackAttempts || 0) > 0 ? `<div style="font-size:11px;margin-bottom:6px;background:rgba(248,81,73,.08);border:1px solid rgba(248,81,73,.3);border-radius:6px;padding:6px 10px;color:var(--c-red,#f85149)">⚠ ${_esc(app.hijackAttempts)} republish attempt(s) for this appId from a different address were rejected (anti-hijack). You are seeing the original author's version.</div>` : ''}
+        ${(app.installs || 0) > 0 ? `<div style="font-size:12px;margin-bottom:6px;color:var(--c-text2,#8b949e)">⬇ ${_esc(app.installs)} anonymous install ping${app.installs > 1 ? 's' : ''}</div>` : ''}
         <div id="v3ab-dns-badge-${id}" class="v3ab-dns-chip" data-dns="${_esc(app.dnsName || '')}" data-app="${id}" data-txid="${txid}" style="font-size:12px;margin-bottom:6px">${app.dnsName ? `🌐 ${_esc(app.dnsName)}.bit <span style="color:var(--c-text3,#6b7280)">(checking…)</span>` : ''}</div>
         <div style="background:var(--c-bg2,#161b22);border:1px solid var(--c-border,#30363d);border-radius:8px;padding:10px 12px;font-size:11px;font-family:monospace;color:var(--c-text3,#6b7280);margin:10px 0">
           <div>ML manifest: ${txid ? `<a href="https://whatsonchain.com/tx/${txid}" target="_blank" rel="noopener" style="color:var(--c-blue,#58a6ff)">${txid.slice(0,16)}…</a>` : '—'}</div>
@@ -953,7 +953,7 @@ Your own app may write any text. Start it with a word of your own.
           }
           ${txid ? `<button class="v3ab-btn v3ab-btn--ghost" onclick="__v3ab_boostApp(${jTx},${jName})">⚡ Boost</button>` : ''}
         </div>
-        ${_price(app) ? `<div class="v3ab-hint" style="margin-top:10px">Paid once, straight to the owner of the app, later versions included. You can look for 5 minutes before paying.${app.sales ? ` Bought from ${app.sales} address${app.sales > 1 ? 'es' : ''}.` : ''}</div>` : ''}
+        ${_price(app) ? `<div class="v3ab-hint" style="margin-top:10px">Paid once, straight to the owner of the app, later versions included. You can look for 5 minutes before paying.${app.sales ? ` Bought from ${_esc(app.sales)} address${app.sales > 1 ? 'es' : ''}.` : ''}</div>` : ''}
         ${_fee(app) ? `<div class="v3ab-hint" style="margin-top:10px">For every NFT made in it the author gets ${_fee(app)}¢. You see the payment before you send.</div>` : ''}
         ${_versionsHtml(app)}
         <div class="v3ab-bar" style="margin-top:12px"><button class="v3ab-btn v3ab-btn--ghost" onclick="__v3ab_report(${jId})">Report this app</button></div>
@@ -1458,7 +1458,7 @@ Your own app may write any text. Start it with a word of your own.
       const reclaimButtons = matureBoosts.map(b =>
         `<button class="v3ab-btn v3ab-btn--ghost" style="font-size:10px;border-color:var(--c-orange);color:var(--c-orange)"
           onclick="${b.v === 2 ? '__v3ab_reclaimBoostV2' : '__v3ab_reclaimBoostFull'}(${jsq(JSON.stringify(b))})"
-          title="Reclaim ${(b.lockSats||0)} sats from expired boost">
+          title="Reclaim ${(_esc(b.lockSats||0))} sats from expired boost">
           💰 Reclaim ${Math.round((b.lockSats||0)/1000)}K sats
          </button>`
       ).join('');
@@ -1744,7 +1744,7 @@ Your own app may write any text. Start it with a word of your own.
         ${_field('Price in sats', _inp('v3ab-price', 'price', 'empty = free', 'type="number" min="0" step="1" inputmode="numeric"'), 'Paid once, straight to your address; the site takes nothing. People can look for 5 minutes first. Everything on the chain is public, so somebody determined can read the code without paying.')}
         <div id="v3ab-fee-row"${_form.perms.includes('nft') ? '' : ' hidden'}>${_field('Your fee for every NFT, in cents', _inp('v3ab-fee', 'fee', 'empty = no fee', 'type="number" min="0" max="50" step="1" inputmode="numeric"'), 'Paid straight to your address by the transaction that makes the NFT. Up to 50 cents.')}</div>
         <div class="v3ab-field"><div class="v3ab-label">What it may do besides reading the chain and making drafts. People see this before they install.</div>
-          ${PERMISSION_DEFS.map(p => `<label style="display:flex;gap:8px;align-items:flex-start;font-size:13px;cursor:pointer"><input type="checkbox" id="v3ab-perm-${p.id}"${_form.perms.includes(p.id) ? ' checked' : ''} onchange="__v3ab_perm('${p.id}',this.checked)" style="margin-top:3px"><span>${_esc(p.label)}<span class="v3ab-hint" style="display:block">${_esc(p.desc)}</span></span></label>`).join('')}
+          ${PERMISSION_DEFS.map(p => `<label style="display:flex;gap:8px;align-items:flex-start;font-size:13px;cursor:pointer"><input type="checkbox" id="v3ab-perm-${_esc(p.id)}"${_form.perms.includes(p.id) ? ' checked' : ''} onchange="__v3ab_perm(${jsq(p.id)},this.checked)" style="margin-top:3px"><span>${_esc(p.label)}<span class="v3ab-hint" style="display:block">${_esc(p.desc)}</span></span></label>`).join('')}
         </div>
         <details><summary>More: version, web name, author, contracts, code that is already on the chain</summary><div style="display:flex;flex-direction:column;gap:12px;margin-top:12px">
           <div class="v3ab-row">${_field('Version', _inp('v3ab-ver', 'ver', '1.0'))}${_field('Color', _inp('v3ab-color', 'color', '#58a6ff'))}</div>
@@ -2315,7 +2315,7 @@ Your own app may write any text. Start it with a word of your own.
           <div style="display:flex;flex-wrap:wrap;gap:6px">
             ${preloadCandidates.map(m => `
               <label style="font-size:11px;display:flex;align-items:center;gap:4px;cursor:pointer;background:var(--c-bg3,#0d1117);padding:3px 8px;border-radius:5px;border:1px solid ${preloadSet.has(m)?'var(--c-accent,#58a6ff)':'var(--c-border,#30363d)'}">
-                <input type="checkbox" data-preload="${m}" ${preloadSet.has(m)?'checked':''} onchange="__v3ab_togglePreload('${m}',this.checked)" style="accent-color:var(--c-accent,#58a6ff)">
+                <input type="checkbox" data-preload="${m}" ${preloadSet.has(m)?'checked':''} onchange="__v3ab_togglePreload(${jsq(m)},this.checked)" style="accent-color:var(--c-accent,#58a6ff)">
                 ${m}
               </label>`).join('')}
           </div>
@@ -2408,7 +2408,7 @@ Your own app may write any text. Start it with a word of your own.
 
     wrap.innerHTML = `
       <div class="v3ab-tabs">
-        ${tabs.map(t => `<button class="v3ab-tab${_tab===t.id?' v3ab-tab--active':''}" onclick="__v3ab_setTab('${t.id}')">${t.label}</button>`).join('')}
+        ${tabs.map(t => `<button class="v3ab-tab${_tab===t.id?' v3ab-tab--active':''}" onclick="__v3ab_setTab(${jsq(t.id)})">${t.label}</button>`).join('')}
       </div>
       <div id="v3ab-content"></div>
     `;

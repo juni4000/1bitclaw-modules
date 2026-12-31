@@ -77,6 +77,9 @@
 
   // ── Helpers ───────────────────────────────────────────────────────────────
   const bc  = () => window.__v3?.bc;
+  // Inside the code of an inline handler: onclick="f(${jsq(x)})", no quotes around it. esc() alone does not hold there: the browser turns &#39; back
+  // into ' before it runs the code, so a quote in somebody's record ran as code in the page that holds the wallet key (until 2026-12-31).
+  function jsq(v) { return esc(JSON.stringify(String(v ?? ''))); }
   const esc = s => String(s ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
   const $   = id => document.getElementById(id);
 
@@ -185,7 +188,7 @@
       const pol = _policyFor(e.id);
       const modeLabel = MODES.find(m => m.id === (pol.mode||'manual'))?.label || pol.mode || '—';
       const active = e.id === _activeTab ? 'v3pol-entity--active' : '';
-      return `<div class="v3pol-entity ${active}" onclick="__v3polTab('${esc(e.id)}')">
+      return `<div class="v3pol-entity ${active}" onclick="__v3polTab(${jsq(e.id)})">
         <span class="v3pol-entity-name">${icon ? esc(icon)+' ' : ''}${esc(e.label)}</span>
         <span class="v3pol-entity-mode">${esc(modeLabel)}</span>
       </div>`;
@@ -200,11 +203,11 @@
         .concat(MODES.map(o => `<option value="${o.id}"${mode===o.id?' selected':''}>${esc(o.label)}</option>`))
         .join('');
       return `<div class="v3pol-mod-row${active}">
-        <span class="v3pol-mod-click" onclick="__v3polTab('${esc(m.id)}')" title="Open detail config">
+        <span class="v3pol-mod-click" onclick="__v3polTab(${jsq(m.id)})" title="Open detail config">
           <span class="v3pol-mod-icon">${esc(m.icon||'•')}</span>
           <span class="v3pol-mod-name">${esc(m.label)}</span>
         </span>
-        <select class="v3pol-mod-select" onclick="event.stopPropagation()" onchange="__v3polQuickMode('${esc(m.id)}',this.value)">${opts}</select>
+        <select class="v3pol-mod-select" onclick="event.stopPropagation()" onchange="__v3polQuickMode(${jsq(m.id)},this.value)">${opts}</select>
       </div>`;
     }).join('');
 
@@ -229,7 +232,7 @@
     const modeRadios = MODES.map(m => {
       const checked = (pol.mode || 'manual') === m.id ? 'checked' : '';
       return `<label class="v3pol-radio${checked?' v3pol-radio--active':''}">
-        <input type="radio" name="v3pol_mode" value="${m.id}" ${checked} onchange="__v3polModeChange('${esc(entityId)}',this.value)">
+        <input type="radio" name="v3pol_mode" value="${esc(m.id)}" ${checked} onchange="__v3polModeChange(${jsq(entityId)},this.value)">
         <span class="v3pol-radio-label">${m.label}</span>
         <span class="v3pol-radio-desc">${m.desc}</span>
       </label>`;
@@ -237,7 +240,7 @@
 
     const inheritRow = isGlobal ? '' : `
       <label class="v3pol-radio${!pol.mode?' v3pol-radio--active':''}">
-        <input type="radio" name="v3pol_mode" value="__inherit__" ${!pol.mode?'checked':''} onchange="__v3polModeChange('${esc(entityId)}','__inherit__')">
+        <input type="radio" name="v3pol_mode" value="__inherit__" ${!pol.mode?'checked':''} onchange="__v3polModeChange(${jsq(entityId)},'__inherit__')">
         <span class="v3pol-radio-label">↩ Inherit Global</span>
         <span class="v3pol-radio-desc">Use global policy for this entity.</span>
       </label>`;
@@ -300,8 +303,8 @@
             style="width:100%;box-sizing:border-box;margin-bottom:4px">`).join('')}
       </section>
       <div class="v3pol-actions">
-        <button class="v3pol-btn v3pol-btn--primary" onclick="__v3polSaveCaps('${esc(entityId)}')">💾 Save Caps</button>
-        ${isGlobal ? '' : `<button class="v3pol-btn v3pol-btn--danger" onclick="__v3polRemoveOverride('${esc(entityId)}')">🗑 Remove Override</button>`}
+        <button class="v3pol-btn v3pol-btn--primary" onclick="__v3polSaveCaps(${jsq(entityId)})">💾 Save Caps</button>
+        ${isGlobal ? '' : `<button class="v3pol-btn v3pol-btn--danger" onclick="__v3polRemoveOverride(${jsq(entityId)})">🗑 Remove Override</button>`}
         <button class="v3pol-btn v3pol-btn--ghost" onclick="__v3polSyncChain()">⛓ Sync to Chain</button>
       </div>
       <div class="v3pol-preview">
@@ -364,7 +367,7 @@
               <div class="v3pol-app-name">${name}${isBuiltin ? ' <span class="v3pol-builtin-badge">builtin</span>' : ''}</div>
               <div class="v3pol-app-meta">Installed ${date}</div>
             </div>
-            ${isBuiltin ? '' : `<button class="v3pol-btn v3pol-btn--danger v3pol-btn--sm" onclick="__v3polUninstallApp('${id}')">🗑 Remove</button>`}
+            ${isBuiltin ? '' : `<button class="v3pol-btn v3pol-btn--danger v3pol-btn--sm" onclick="__v3polUninstallApp(${jsq(app.id || app.appId || '')})">🗑 Remove</button>`}
           </div>
           <div class="v3pol-app-txid-row">
             <span class="v3pol-txid-label">TX:</span>
@@ -376,8 +379,8 @@
             <input class="v3pol-input v3pol-txid-input" id="v3pol-txin-${id}"
               placeholder="Paste new TXID to load different version…" value="">
             <div class="v3pol-app-override-actions">
-              <button class="v3pol-btn v3pol-btn--primary v3pol-btn--sm" onclick="__v3polApplyTxid('${id}')">💾 Apply</button>
-              <button class="v3pol-btn v3pol-btn--ghost v3pol-btn--sm" onclick="__v3polClearCache('${id}','${txid}')">🗑 Clear cache</button>
+              <button class="v3pol-btn v3pol-btn--primary v3pol-btn--sm" onclick="__v3polApplyTxid(${jsq(app.id || app.appId || '')})">💾 Apply</button>
+              <button class="v3pol-btn v3pol-btn--ghost v3pol-btn--sm" onclick="__v3polClearCache(${jsq(app.id || app.appId || '')},${jsq(app.txid || '')})">🗑 Clear cache</button>
             </div>
           </div>`}
         </div>`;

@@ -279,7 +279,7 @@
         const links = proofs.map(p => {
           const link = `${location.origin}${location.pathname}?vote=${encodeURIComponent(voteId)}&leaf=${encodeURIComponent(p.value)}&proof=${encodeURIComponent(_proofToB64(p.proof))}`;
           const wl = mode === 'weighted' ? _parseWeightedLeaf(p.value) : null;
-          const shown = wl ? `${wl.addr.slice(0, 10)}… <b>${wl.weight}</b> units` : _esc(authMode === 'secret' ? p.value : p.value.slice(0, 10) + '…');
+          const shown = wl ? `${_esc(wl.addr.slice(0, 10))}… <b>${_esc(wl.weight)}</b> units` : _esc(authMode === 'secret' ? p.value : p.value.slice(0, 10) + '…');
           return `<div class="vt-row"><span>#${p.index}</span> <code>${wl ? shown : shown}</code> <a href="${link}" target="_blank">open link</a> <button data-link="${_esc(link)}" class="vt-copy">copy</button></div>`;
         }).join('');
         out.innerHTML = `
@@ -363,7 +363,7 @@
         return;
       }
       out.innerHTML = `
-        <p>✅ Verified — you're eligible to vote in "<b>${_esc(vId)}</b>" (auth: ${_esc(poll.authMode)}${poll.weighted ? `, weighted — your vote carries <b>${wLeaf.weight}</b> of ${poll.totalWeight || '?'} units` : ''})</p>
+        <p>✅ Verified — you're eligible to vote in "<b>${_esc(vId)}</b>" (auth: ${_esc(poll.authMode)}${poll.weighted ? `, weighted — your vote carries <b>${_esc(wLeaf.weight)}</b> of ${_esc(poll.totalWeight || '?')} units` : ''})</p>
         <div class="vt-field"><label>Your choice</label>
           <select id="vt-v-choice"><option value="0">choiceIdx 0</option><option value="1">choiceIdx 1</option><option value="2">choiceIdx 2</option></select>
           <div style="font-size:12px;color:#888">(this page doesn't decode the option labels from the compact VR| record — enter the choiceIdx your invite/organizer told you, or check the poll on the workflow's Run panel)</div>

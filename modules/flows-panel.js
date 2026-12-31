@@ -908,7 +908,7 @@
       ${spec.kind === 'sc_cond' ? '' : `<div class="mm-fld">
         <label class="mm-lbl">Who runs this step?</label>
         <select class="mm-inp" id="mm-cc-runby" ${dis}>
-          ${RUN_BY.filter(r => !isDeploy || r.deploy).map(r => `<option value="${r.v}"${_runByOf(spec) === r.v ? ' selected' : ''}>${esc(r.l)}</option>`).join('')}
+          ${RUN_BY.filter(r => !isDeploy || r.deploy).map(r => `<option value="${esc(r.v)}"${_runByOf(spec) === r.v ? ' selected' : ''}>${esc(r.l)}</option>`).join('')}
         </select>
       </div>`}
       <div style="font-size:9px;color:var(--c-text3);margin-top:2px">Switch to Advanced to map parameters, add conditions or tune failure handling.</div>
@@ -1109,7 +1109,7 @@
           ${dis ? '' : '<button id="mm-cc-runby-wiz" style="margin-left:auto;background:none;border:1px solid var(--c-border,#30363d);color:var(--c-accent,#58a6ff);border-radius:5px;font-size:9px;padding:2px 7px;cursor:pointer" title="Answer one or two plain questions and this is filled in for you">Not sure? &rarr;</button>'}
         </label>
         <select class="mm-inp" id="mm-cc-runby" ${dis}>
-          ${opts.map(r => `<option value="${r.v}"${cur === r.v ? ' selected' : ''}>${esc(r.l)}</option>`).join('')}
+          ${opts.map(r => `<option value="${esc(r.v)}"${cur === r.v ? ' selected' : ''}>${esc(r.l)}</option>`).join('')}
         </select>
         <div style="font-size:9px;color:var(--c-text3);margin-top:3px;line-height:1.45">${esc(RUN_BY_HINT[cur] || '')}</div>
         ${cur === 'participant' ? `<div style="font-size:9px;color:var(--c-text3);margin-top:3px">Name them in <b>👤 Who performs it</b> below.</div>` : ''}
@@ -1575,7 +1575,7 @@
           </select>
           ${(ex.from || 'rec') === 'rec' ? `<input class="mm-inp mm-step-ex-arg" data-i="${i}" data-arg="idx" type="number" min="0" style="width:52px;font-size:10px" title="Which field of the record, counting from 0" placeholder="no." value="${ex.idx ?? ''}" ${dis}>` : ''}
           ${(ex.from || 'rec') === 'recjson' ? `
-            <input class="mm-inp mm-step-ex-arg" data-i="${i}" data-arg="field" type="number" min="0" style="width:44px;font-size:10px" title="Which field of the record holds the JSON, counting from 0" placeholder="no." value="${ex.field ?? ''}" ${dis}>
+            <input class="mm-inp mm-step-ex-arg" data-i="${i}" data-arg="field" type="number" min="0" style="width:44px;font-size:10px" title="Which field of the record holds the JSON, counting from 0" placeholder="no." value="${esc(ex.field ?? '')}" ${dis}>
             <input class="mm-inp mm-step-ex-arg" data-i="${i}" data-arg="path" style="width:80px;font-size:10px" title="Where in the JSON, for example order.price" placeholder="where" value="${esc(ex.path || '')}" ${dis}>` : ''}
           ${(ex.from || 'rec') === 'state' ? `
             <select class="mm-inp mm-step-ex-arg" data-i="${i}" data-arg="nodeId" style="width:90px;font-size:10px" ${dis}>
@@ -1591,7 +1591,7 @@
             <select class="mm-inp mm-step-ex-arg" data-i="${i}" data-arg="agg" style="width:84px;font-size:10px" ${dis}>
               ${_wordOpts(RECALL_AGG, ex.agg || 'count')}
             </select>
-            <input class="mm-inp mm-step-ex-arg" data-i="${i}" data-arg="scanLimit" type="number" min="1" style="width:70px;font-size:10px" placeholder="at most" title="How many records to look through" value="${ex.scanLimit ?? ''}" ${dis}>
+            <input class="mm-inp mm-step-ex-arg" data-i="${i}" data-arg="scanLimit" type="number" min="1" style="width:70px;font-size:10px" placeholder="at most" title="How many records to look through" value="${esc(ex.scanLimit ?? '')}" ${dis}>
             ${(ex.agg || 'count') !== 'count' ? `
             <input class="mm-inp mm-step-ex-arg" data-i="${i}" data-arg="idx" type="number" min="0" style="width:50px;font-size:10px" title="Which field of the record, counting from 0" placeholder="no." value="${ex.idx ?? ''}" ${dis}>` : ''}
           </div>` : ''}

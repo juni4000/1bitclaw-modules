@@ -693,7 +693,7 @@
         <div class="opt-good" style="font-size:13px;margin-bottom:8px">✅ Signed</div>
         <div class="opt-muted">Show this code to the online device — it will broadcast the transaction.</div>
         <canvas id="opt-qr"></canvas>
-        <div class="opt-mono">txid ${d.txid}</div>
+        <div class="opt-mono">txid ${_esc(d.txid)}</div>
         <button class="opt-btn" id="opt-sign-reset">Done</button>
       </div>`;
     }
@@ -702,7 +702,7 @@
       ${rows}
       <div class="opt-row"><span>Fee</span>
         <span class="opt-mono">${d.unsignedInputs ? `~${d.sizeBytes} B once signed` : `${d.sizeBytes} B`}</span>
-        <span>${d.fee} sat (${d.feeRate.toFixed(2)} sat/byte)</span></div>
+        <span>${_esc(d.fee)} sat (${d.feeRate.toFixed(2)} sat/byte)</span></div>
       ${warns}
       <div class="opt-muted" style="margin-top:8px">Input amounts come from the sending side. Faking them is pointless — the signature
       would not verify — but they must not be treated as truth either.</div>

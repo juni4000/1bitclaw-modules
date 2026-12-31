@@ -4815,6 +4815,8 @@
       // LLM-hallucinated absolute origins (deepseek loves http://localhost) →
       // rewrite to the real site; relative paths stay relative.
       href = String(href).replace(/^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?/i, 'https://1bitclaw.com');
+      // The model reads records anybody can write: a javascript: link from one of them must stay text (this tab holds a wallet key).
+      if (!/^(https?:\/\/|[\/#?]|[\w.-]+([\/?#]|$))/i.test(href)) return label;
       links.push('<a href="' + esc(href) + '" target="_blank" rel="noopener">' + esc(label) + '</a>');
       return '\u0001' + (links.length - 1) + '\u0001';
     }

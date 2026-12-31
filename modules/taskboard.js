@@ -32,6 +32,9 @@
 
   /* ── Helpers ────────────────────────────────────────────────────────────── */
   const bc  = () => _bc || window.__v3?.bc;
+  // Inside the code of an inline handler: onclick="f(${jsq(x)})", no quotes around it. esc() alone does not hold there: the browser turns &#39; back
+  // into ' before it runs the code, so a quote in somebody's record ran as code in the page that holds the wallet key (until 2026-12-31).
+  function jsq(v) { return esc(JSON.stringify(String(v ?? ''))); }
   const esc = s  => String(s ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
   // BUG #33 fix: taskboard.js never got the native-popup sweep BUG #10 (shell.js)
   // and BUG #21 (mindmap.js) already did — every alert() below was a blocking
@@ -230,7 +233,7 @@
   // Clickable #tags in ALREADY-ESCAPED text → discover tag-view (matrix 1.4)
   function _linkifyTags(escapedText) {
     return String(escapedText || '').replace(/#([\p{L}\p{N}][\p{L}\p{N}_-]{1,23})/gu, (m, t) =>
-      `<a href="javascript:void 0" onclick="event.stopPropagation();window.__v3tb.openTag('${esc(t)}')" style="color:var(--c-accent,#58a6ff);text-decoration:none;font-weight:600">${m}</a>`);
+      `<a href="javascript:void 0" onclick="event.stopPropagation();window.__v3tb.openTag(${jsq(t)})" style="color:var(--c-accent,#58a6ff);text-decoration:none;font-weight:600">${m}</a>`);
   }
 
   function _escrowKey(taskTxid) { return 'bc_v3_tb_escrow_' + taskTxid; }
@@ -589,7 +592,7 @@
     });
 
     const srcDot = _src === 'worker' ? '<span class="v3tb-dot"></span> worker' : _src === 'chain' ? '<span class="v3tb-dot chain"></span> chain' : '';
-    const catBtns = cats.map(c => `<button class="v3tb-filter ${_catFilter===c?'on':''}" onclick="window.__v3tb.setFilter('${esc(c)}','cat')">${esc(c)}</button>`).join('');
+    const catBtns = cats.map(c => `<button class="v3tb-filter ${_catFilter===c?'on':''}" onclick="window.__v3tb.setFilter(${jsq(c)},'cat')">${esc(c)}</button>`).join('');
     const stBtns = [['all','All'],['open','Open'],['closed','Closed']].map(([v,l]) =>
       `<button class="v3tb-filter ${_statusFilter===v?'on':''}" onclick="window.__v3tb.setFilter('${v}','status')">${l}</button>`).join('');
     const skillsBtn = skills.length
@@ -636,7 +639,7 @@
       <div class="v3tb-title">${esc(body.slice(0,120))}</div>
       <div class="v3tb-meta" style="margin-top:6px;align-items:center">
         <span>${status}</span>
-        ${!entry.promotedDraftId ? `<button class="v3tb-btn sec" style="font-size:11px;padding:3px 10px" onclick="window.__v3tb.promoteFreeTask('${esc(entry.eh)}')">⬆ Promote to chain</button>` : ''}
+        ${!entry.promotedDraftId ? `<button class="v3tb-btn sec" style="font-size:11px;padding:3px 10px" onclick="window.__v3tb.promoteFreeTask(${jsq(entry.eh)})">⬆ Promote to chain</button>` : ''}
       </div>
     </div>`;
   }
@@ -657,15 +660,15 @@
     if (!_myBids.length) return `<div class="v3tb-empty">No bids sent yet. Browse tasks and submit a bid.</div>`;
     return `<div class="v3tb-list">${_myBids.map(bid => {
       const task = _allTasks.find(t => t.txid === bid.taskTxid);
-      return `<div class="v3tb-card" onclick="window.__v3tb.openBid('${esc(bid.txid)}')">
+      return `<div class="v3tb-card" onclick="window.__v3tb.openBid(${jsq(bid.txid)})">
         <div class="v3tb-head">
           <div>
             <span class="v3tb-badge green">TR · Bid</span>
-            ${task ? `<span class="v3tb-title" style="margin-left:8px;display:inline">${esc(task.body?.slice(0,60)||'')}</span>` : `<span style="font-size:12px;color:var(--c-text3);margin-left:8px">Task ${bid.taskTxid?.slice(0,12)}…</span>`}
+            ${task ? `<span class="v3tb-title" style="margin-left:8px;display:inline">${esc(task.body?.slice(0,60)||'')}</span>` : `<span style="font-size:12px;color:var(--c-text3);margin-left:8px">Task ${esc(bid.taskTxid?.slice(0,12))}…</span>`}
           </div>
           <div class="v3tb-sats ${bid.sats?'':'zero'}">${bid.sats ? fmtSats(bid.sats)+' sats' : 'no reward'}</div>
         </div>
-        <div class="v3tb-meta"><span>${bid.ts ? ago(bid.ts*1000) : ''}</span><span style="font-family:monospace;color:var(--c-text3)">${bid.txid?.slice(0,12)}…</span></div>
+        <div class="v3tb-meta"><span>${bid.ts ? ago(bid.ts*1000) : ''}</span><span style="font-family:monospace;color:var(--c-text3)">${esc(bid.txid?.slice(0,12))}…</span></div>
       </div>`;
     }).join('')}</div>`;
   }
@@ -690,7 +693,7 @@
     const flagClr = { OPEN:'',SYNC:'orange',ASYNC:'orange',ESCROW:'orange',ZERO:'gray' }[t.flag] || '';
     const exp = t.isExpired ? '<span class="v3tb-badge gray">expired</span>' : (t.expiresAt ? `<span style="font-size:10px;color:var(--c-text3)">exp ${fmtTTL(t.expiresAt - Date.now()/1000)}</span>` : '');
     const skillMatch = _taskSkillMatch(t, _activeSkills());
-    return `<div class="v3tb-card ${t.isExpired?'expired':''}" ${skillMatch ? 'style="border-color:var(--c-green)"' : ''} onclick="window.__v3tb.open('${esc(t.txid)}')">
+    return `<div class="v3tb-card ${t.isExpired?'expired':''}" ${skillMatch ? 'style="border-color:var(--c-green)"' : ''} onclick="window.__v3tb.open(${jsq(t.txid)})">
       <div class="v3tb-head">
         <div style="flex:1;min-width:0">
           <span class="v3tb-badge ${flagClr}">[${esc(t.flag)}] ${esc(t.cat)}</span>
@@ -704,7 +707,7 @@
         ${t.ttl ? `<span>TTL ${fmtTTL(t.ttl)}</span>` : ''}
         ${exp}
         ${t.ts ? `<span>${ago(t.ts*1000)}</span>` : ''}
-        <span style="font-family:monospace;font-size:9px;color:var(--c-text3)">${t.txid?.slice(0,10)}…</span>
+        <span style="font-family:monospace;font-size:9px;color:var(--c-text3)">${esc(t.txid?.slice(0,10))}…</span>
       </div>
     </div>`;
   }
@@ -721,7 +724,7 @@
       <div class="v3tb-detail-head">
         <div>
           <span class="v3tb-badge ${flagClr}">[${esc(t.flag)}] ${esc(t.cat)}</span>
-          ${t.geo ? `<span style="font-size:11px;color:var(--c-text3);margin-left:6px;cursor:pointer" onclick="window.__v3tb.showOnMap('${esc(t.txid)}')">📍${esc(t.geo)}</span>` : ''}
+          ${t.geo ? `<span style="font-size:11px;color:var(--c-text3);margin-left:6px;cursor:pointer" onclick="window.__v3tb.showOnMap(${jsq(t.txid)})">📍${esc(t.geo)}</span>` : ''}
         </div>
         <div class="v3tb-detail-sats ${t.sats?'':'zero'}">${t.sats ? fmtSats(t.sats)+' sats' : 'No reward'}</div>
       </div>
@@ -743,8 +746,8 @@
         <div id="v3tb-bid-wrap">
           <div class="v3tb-actions">
             <button class="v3tb-btn pri" onclick="window.__v3tb.showBidForm()">📨 Submit Bid</button>
-            ${t.geo ? `<button class="v3tb-btn ghost" onclick="window.__v3tb.showOnMap('${esc(t.txid)}')">🗺 Map</button>` : ''}
-            <button class="v3tb-btn ghost" onclick="window.__v3tb.copyLink('${esc(t.txid)}')">🔗 Copy Link</button>
+            ${t.geo ? `<button class="v3tb-btn ghost" onclick="window.__v3tb.showOnMap(${jsq(t.txid)})">🗺 Map</button>` : ''}
+            <button class="v3tb-btn ghost" onclick="window.__v3tb.copyLink(${jsq(t.txid)})">🔗 Copy Link</button>
           </div>
           <div id="v3tb-bid-form-area"></div>
         </div>` : ''}
@@ -753,11 +756,11 @@
 
       ${addr && isMine ? `
         <div class="v3tb-actions">
-          <button class="v3tb-btn sec" onclick="window.__v3tb.acceptTask('${esc(t.txid)}')">✅ Accept Result</button>
-          <button class="v3tb-btn warn" onclick="window.__v3tb.rejectTask('${esc(t.txid)}')">🔄 Request Revision</button>
-          <button class="v3tb-btn danger" onclick="window.__v3tb.disputeTask('${esc(t.txid)}')">⚠️ Open Dispute</button>
-          ${t.geo ? `<button class="v3tb-btn ghost" onclick="window.__v3tb.showOnMap('${esc(t.txid)}')">🗺 Map</button>` : ''}
-          <button class="v3tb-btn ghost" onclick="window.__v3tb.copyLink('${esc(t.txid)}')">🔗 Copy Link</button>
+          <button class="v3tb-btn sec" onclick="window.__v3tb.acceptTask(${jsq(t.txid)})">✅ Accept Result</button>
+          <button class="v3tb-btn warn" onclick="window.__v3tb.rejectTask(${jsq(t.txid)})">🔄 Request Revision</button>
+          <button class="v3tb-btn danger" onclick="window.__v3tb.disputeTask(${jsq(t.txid)})">⚠️ Open Dispute</button>
+          ${t.geo ? `<button class="v3tb-btn ghost" onclick="window.__v3tb.showOnMap(${jsq(t.txid)})">🗺 Map</button>` : ''}
+          <button class="v3tb-btn ghost" onclick="window.__v3tb.copyLink(${jsq(t.txid)})">🔗 Copy Link</button>
         </div>` : ''}
     </div>`;
   }
@@ -784,7 +787,7 @@
     const esc_ = _escrowState(t.txid);
     if (!esc_ || esc_.buyerAddr !== myAddr()) return '';
     if (!_currentHeight || !esc_.deadline || _currentHeight < esc_.deadline) return '';
-    return ` <button class="v3tb-btn warn" style="font-size:11px;padding:3px 10px" onclick="window.__v3tb.refundEscrow('${esc(t.txid)}')">⏰ Refund (deadline passed)</button>`;
+    return ` <button class="v3tb-btn warn" style="font-size:11px;padding:3px 10px" onclick="window.__v3tb.refundEscrow(${jsq(t.txid)})">⏰ Refund (deadline passed)</button>`;
   }
 
   /* ── Bids received (poster view) ────────────────────────────────────────── */
@@ -806,11 +809,11 @@
           <div class="v3tb-meta" style="margin-top:6px">
             <span>${b.ts ? ago(b.ts*1000) : ''}</span>
             <span class="v3tb-badge" title="Counted from the records of customers who accepted the work" data-rep="${esc(b.bidderAddr)}">…</span>
-            <span style="font-family:monospace;color:var(--c-text3)">${b.txid?.slice(0,12)}…</span>
+            <span style="font-family:monospace;color:var(--c-text3)">${esc(b.txid?.slice(0,12))}…</span>
             ${hired === b.bidderAddr
               ? `<span class="v3tb-badge green">✓ Hired</span>
-                 ${_escrowState(t.txid) ? `<span class="v3tb-badge" style="font-family:monospace">🔒 ${esc(_escrowState(t.txid).instanceId.slice(0,10))}…</span>${_renderRefundButton(t)}` : `<button class="v3tb-btn sec" style="font-size:11px;padding:3px 10px" onclick="window.__v3tb.lockEscrow('${esc(b.bidderAddr)}')">🔒 Lock in Escrow</button>`}`
-              : `<button class="v3tb-btn sec" style="font-size:11px;padding:3px 10px" onclick="window.__v3tb.hireBidder('${esc(b.bidderAddr)}','${esc(b.txid)}')">🤝 Hire</button>`}
+                 ${_escrowState(t.txid) ? `<span class="v3tb-badge" style="font-family:monospace">🔒 ${esc(_escrowState(t.txid).instanceId.slice(0,10))}…</span>${_renderRefundButton(t)}` : `<button class="v3tb-btn sec" style="font-size:11px;padding:3px 10px" onclick="window.__v3tb.lockEscrow(${jsq(b.bidderAddr)})">🔒 Lock in Escrow</button>`}`
+              : `<button class="v3tb-btn sec" style="font-size:11px;padding:3px 10px" onclick="window.__v3tb.hireBidder(${jsq(b.bidderAddr)},${jsq(b.txid)})">🤝 Hire</button>`}
           </div>
         </div>`).join('')}</div>`;
   }

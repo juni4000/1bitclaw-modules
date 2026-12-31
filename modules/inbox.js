@@ -56,6 +56,9 @@
 
   const bc  = () => _ctx?.bitclaw || window.__v3?.bc;
   const $   = id  => document.getElementById(id);
+  // Inside the code of an inline handler: onclick="f(${jsq(x)})", no quotes around it. esc() alone does not hold there: the browser turns &#39; back
+  // into ' before it runs the code, so a quote in somebody's record ran as code in the page that holds the wallet key (until 2026-12-31).
+  function jsq(v) { return esc(JSON.stringify(String(v ?? ''))); }
   const esc = s   => String(s ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
   function ago(ms) {
     const s=Math.floor((Date.now()-ms)/1000);
@@ -147,7 +150,7 @@
       record: `EK|${pfId}|inbox_read|${enc}`,
       _silent: true,
       ...(inboxSyncAddr ? {anchors:[inboxSyncAddr]} : {}),
-    }).catch(()=>{});
+    }); // addDraft answers at once, it is not a promise: a .catch here threw, and the lines below never ran
     _lastEkSyncAt = Date.now(); _lastEkSyncKey = key;
   }
 
@@ -775,7 +778,7 @@
           <span class="v3ib-thread-sender">New step assigned</span>
           <span class="v3ib-thread-badge" style="color:#8b949e;font-size:10px" title="Seen live via TX_PUSH, envelope-verified — not yet chain-confirmed. Finalizes automatically once the real record lands.">⚪ 0-conf</span>
         </div>
-        <div class="v3ib-thread-preview">wf ${esc(String(p.wfId).slice(0,14))}… · step ${p.stepIdx}</div>
+        <div class="v3ib-thread-preview">wf ${esc(String(p.wfId).slice(0,14))}… · step ${esc(p.stepIdx)}</div>
       </div>`).join('');
     const assignedHtml = _assignments.map(a=>{
       // a.label — 2026-07-27: comes straight from the workflows snapshot now,
@@ -790,14 +793,14 @@
       // detail screen (/e/<assignTxid> → wf-invite) has existed all along and
       // assignTxid is right here in _assignmentKey.
       const _dlHit = _deepAssignTxid && String(a.assignTxid || '').toLowerCase() === _deepAssignTxid;
-      return `<div class="v3ib-thread${_dlHit ? ' v3ib-thread-focused' : ''}" data-assign="${esc(a.assignTxid || '')}" style="cursor:pointer" title="Open this step's details" onclick="__v3ib_openAssignment('${esc(_assignmentKey(a))}')">
+      return `<div class="v3ib-thread${_dlHit ? ' v3ib-thread-focused' : ''}" data-assign="${esc(a.assignTxid || '')}" style="cursor:pointer" title="Open this step's details" onclick="__v3ib_openAssignment(${jsq(_assignmentKey(a))})">
         <div style="display:flex;align-items:center;gap:4px">
           <span class="v3ib-thread-sender">${label}</span>
         </div>
-        <div class="v3ib-thread-preview">wf ${esc(String(a.wfId).slice(0,14))}… · step ${a.stepIdx}</div>
+        <div class="v3ib-thread-preview">wf ${esc(String(a.wfId).slice(0,14))}… · step ${esc(a.stepIdx)}</div>
         <div class="v3ib-thread-meta"><span>${esc(deadline)}</span><span>${ago(a.ts*1000)}</span></div>
         <div style="margin-top:6px">
-          <button class="v3ib-send-btn" style="padding:4px 10px;font-size:11px" onclick="event.stopPropagation();__v3ib_executeAssignment('${esc(_assignmentKey(a))}')">▶ Execute</button>
+          <button class="v3ib-send-btn" style="padding:4px 10px;font-size:11px" onclick="event.stopPropagation();__v3ib_executeAssignment(${jsq(_assignmentKey(a))})">▶ Execute</button>
         </div>
       </div>`;
     }).join('');
@@ -873,7 +876,7 @@
       const chip=bc()?.profiles?.chipHtml?.(t.addr,{size:14});
       const active=t.addr===_activeThread?' v3ib-thread--active':'';
       const unread=t.unread?' v3ib-thread--unread':'';
-      return `<div class="v3ib-thread${active}${unread}" onclick="__v3ib_openThread('${esc(t.addr)}')">
+      return `<div class="v3ib-thread${active}${unread}" onclick="__v3ib_openThread(${jsq(t.addr)})">
         <div style="display:flex;align-items:center;gap:4px">
           <span class="v3ib-thread-sender">${chip||esc(t.addr.slice(0,8)+'…'+t.addr.slice(-6))}</span>
           ${t.unread?'<span class="v3ib-unread-dot"></span>':''}
@@ -906,7 +909,7 @@
         <div style="flex:1;min-width:0">
           <div style="font-size:12px;font-weight:600;color:#e6edf3;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${esc(addr)}">${bc()?.profiles?.chipHtml?.(addr,{size:16})||esc(addr)}</div>
         </div>
-        <button onclick="__v3ib_sendReadReceipt('${esc(addr)}')" title="Send read receipt" style="background:none;border:1px solid #30363d;color:#8b949e;border-radius:5px;padding:3px 8px;font-size:11px;cursor:pointer">✓ Read</button>
+        <button onclick="__v3ib_sendReadReceipt(${jsq(addr)})" title="Send read receipt" style="background:none;border:1px solid #30363d;color:#8b949e;border-radius:5px;padding:3px 8px;font-size:11px;cursor:pointer">✓ Read</button>
       </div>
       <div class="v3ib-messages" id="v3ib-msg-list">
         ${msgs.map(m=>{
@@ -941,7 +944,7 @@
         </div>
         <textarea id="v3ib-reply-text" class="v3ib-compose-input" rows="3" placeholder="Type a reply…"></textarea>
         <div class="v3ib-compose-row">
-          <button class="v3ib-send-btn" id="v3ib-send-btn" onclick="__v3ib_send('${esc(addr)}')">📤 Queue Reply</button>
+          <button class="v3ib-send-btn" id="v3ib-send-btn" onclick="__v3ib_send(${jsq(addr)})">📤 Queue Reply</button>
         </div>
       </div>`;
     // Scroll to bottom
@@ -1031,7 +1034,7 @@
           <input id="v3ib-to-addr" class="v3ib-compose-input" style="resize:none" placeholder="1AbcD… or pick from contacts"
             value="${esc(prefillAddr || '')}" oninput="__v3ib_onToInput(this.value)">
           ${contacts.length?`<div id="v3ib-contact-picks" style="margin-top:6px;display:flex;flex-wrap:wrap;gap:5px">
-            ${contacts.slice(0,12).map(c=>`<button onclick="document.getElementById('v3ib-to-addr').value='${esc(c.addr||c)}';__v3ib_onToInput('${esc(c.addr||c)}')"
+            ${contacts.slice(0,12).map(c=>`<button onclick="document.getElementById('v3ib-to-addr').value=${jsq(c.addr||c)};__v3ib_onToInput(${jsq(c.addr||c)})"
               style="background:var(--c-bg2,#161b22);border:1px solid var(--c-border,#30363d);color:var(--c-text2,#8b949e);border-radius:4px;padding:2px 8px;font-size:10px;cursor:pointer">
               ${esc((c.name||c.addr||c).slice(0,16))}
             </button>`).join('')}
@@ -1078,7 +1081,7 @@
         label:`Read receipt → ${m.senderAddr.slice(0,10)}`,
         type:'op_return', source:'v3-inbox', _silent:true,
         record, anchors:[m.senderAddr],
-      }).catch(()=>{});
+      }); // no .catch: it threw (not a promise) after the first one, so the rest were never written and the same first one was queued again next time
     }
     _receiptMark(fresh.map(m=>m.msgId));
     return fresh.length;

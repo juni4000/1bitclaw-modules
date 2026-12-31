@@ -65,6 +65,9 @@
   }
 
   const bc = () => _bc || window.__v3?.bc;
+  // Inside the code of an inline handler: onclick="f(${jsq(x)})", no quotes around it. esc() alone does not hold there: the browser turns &#39; back
+  // into ' before it runs the code, so a quote in somebody's record ran as code in the page that holds the wallet key (until 2026-12-31).
+  function jsq(v) { return esc(JSON.stringify(String(v ?? ''))); }
   const esc = s => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
   const num = (v, fb = 0) => { const n = Number(v); return Number.isFinite(n) ? n : fb; };
   const ago = ms => {
@@ -145,7 +148,7 @@
   // Clickable #tags in ALREADY-ESCAPED text → discover tag-view (matrix 1.4)
   function _linkifyTags(escapedText) {
     return String(escapedText || '').replace(/#([\p{L}\p{N}][\p{L}\p{N}_-]{1,23})/gu, (m, t) =>
-      `<a href="javascript:void 0" onclick="event.stopPropagation();window.__v3so.openTag('${esc(t)}')" style="color:var(--c-accent,#58a6ff);text-decoration:none;font-weight:600">${m}</a>`);
+      `<a href="javascript:void 0" onclick="event.stopPropagation();window.__v3so.openTag(${jsq(t)})" style="color:var(--c-accent,#58a6ff);text-decoration:none;font-weight:600">${m}</a>`);
   }
 
   // ── Cache ──────────────────────────────────────────────────────────────────
@@ -212,8 +215,8 @@
       if (m.type === 'img') return `<img class="v3so-media-img" src="${esc(m.src)}" loading="lazy" onerror="this.style.display='none'">`;
       if (m.type === 'video') return `<video class="v3so-media-vid" src="${esc(m.src)}" controls preload="none"></video>`;
       if (m.type === 'file') return `<div class="v3so-media-file" id="v3so-file-${esc(m.txid)}">
-        <span>📎 <code style="font-size:10px">${m.txid.slice(0, 12)}…</code></span>
-        <button class="v3so-btn ghost" style="font-size:10px;padding:2px 7px" onclick="window.__v3so.loadFile('${esc(m.txid)}')">Load</button>
+        <span>📎 <code style="font-size:10px">${esc(m.txid.slice(0, 12))}…</code></span>
+        <button class="v3so-btn ghost" style="font-size:10px;padding:2px 7px" onclick="window.__v3so.loadFile(${jsq(m.txid)})">Load</button>
       </div>`;
       return '';
     }).join('')}</div>`;
@@ -623,7 +626,7 @@
     const page = filtered.slice(0, (_page + 1) * PAGE);
     const srcCls = _src === 'worker' ? '' : _src === 'cache' ? 'cache' : 'chain';
     const srcDot = _src ? `<span class="v3so-dot ${srcCls}"></span>${_src}` : '';
-    const catBtns = cats.map(c => `<button class="v3so-filter ${_catFilter === c ? 'on' : ''}" onclick="window.__v3so.setCat('${esc(c)}')">${esc(c)}</button>`).join('');
+    const catBtns = cats.map(c => `<button class="v3so-filter ${_catFilter === c ? 'on' : ''}" onclick="window.__v3so.setCat(${jsq(c)})">${esc(c)}</button>`).join('');
     const scopeChip = (_geoFilter || _tagFilter) ? `
       <div class="v3so-toolbar" style="margin-top:-6px">
         <span style="display:inline-flex;align-items:center;gap:6px;background:rgba(245,158,11,.12);color:var(--c-orange,#f59e0b);border-radius:99px;padding:4px 10px;font-size:11px;font-weight:700">
@@ -673,11 +676,11 @@
         ${myBoostEntries.map(b => {
           const expired = b.expiresAt < Date.now() / 1000;
           return `<div class="v3so-boost-item">
-            <span style="font-family:monospace;font-size:9px;color:var(--c-text3)">${b.gpTxid.slice(0, 12)}…</span>
-            <span>${b.lockSats} sats</span>
+            <span style="font-family:monospace;font-size:9px;color:var(--c-text3)">${esc(b.gpTxid.slice(0, 12))}…</span>
+            <span>${esc(b.lockSats)} sats</span>
             <span style="color:${expired ? 'var(--c-red,#ef4444)' : 'var(--c-text3)'}">${until(b.expiresAt * 1000)}</span>
             <div style="flex:1"></div>
-            ${expired ? `<button class="v3so-btn warn" style="font-size:10px;padding:2px 7px" onclick="window.__v3so.reclaimBoost('${esc(b.postId)}','${esc(b.gpTxid)}')">Reclaim</button>` : ''}
+            ${expired ? `<button class="v3so-btn warn" style="font-size:10px;padding:2px 7px" onclick="window.__v3so.reclaimBoost(${jsq(b.postId)},${jsq(b.gpTxid)})">Reclaim</button>` : ''}
           </div>`;
         }).join('')}
       </div>` : ''}
@@ -705,7 +708,7 @@
     const reacts = _reactSummary(p);
     const { text, media } = _parseMedia(p.body);
     const totalReacts = Object.values(p.reactions || {}).reduce((s, v) => s + v, 0);
-    return `<div class="v3so-card" onclick="window.__v3so.open('${esc(p.txid)}')">
+    return `<div class="v3so-card" onclick="window.__v3so.open(${jsq(p.txid)})">
       ${media.length ? _mediaCard(media) : ''}
       <div class="v3so-card-body">
         <div class="v3so-card-head">
@@ -715,12 +718,12 @@
         ${p.title ? `<div class="v3so-title">${esc(p.title)}</div>` : ''}
         ${text ? `<div class="v3so-body">${_linkifyTags(esc(text))}</div>` : ''}
         <div class="v3so-footer">
-          ${p.geo ? `<span class="v3so-geo" style="cursor:pointer" onclick="event.stopPropagation();window.__v3so.showOnMap('${esc(p.txid)}')">📍 ${esc(p.geo)}</span>` : ''}
+          ${p.geo ? `<span class="v3so-geo" style="cursor:pointer" onclick="event.stopPropagation();window.__v3so.showOnMap(${jsq(p.txid)})">📍 ${esc(p.geo)}</span>` : ''}
           ${p.sats ? `<span class="v3so-sats">💰 ${p.sats} sats</span>` : ''}
           ${totalReacts ? `<div class="v3so-reacts" onclick="event.stopPropagation()">${reacts}</div>` : ''}
           ${p.comments?.length ? `<span style="font-size:10px;color:var(--c-text3)">💬 ${p.comments.length}</span>` : ''}
           ${p.pfRef ? `<span onclick="event.stopPropagation()">${bc()?.profiles?.chipHtml?.(p.pfRef, { size: 12 }) || ''}</span>` : ''}
-          <span style="font-family:monospace;font-size:9px;color:var(--c-text3)">${p.txid?.slice(0, 10)}…</span>
+          <span style="font-family:monospace;font-size:9px;color:var(--c-text3)">${esc(p.txid?.slice(0, 10))}…</span>
         </div>
       </div>
     </div>`;
@@ -747,9 +750,9 @@
     return Object.entries(totals).map(([emoji, count]) => {
       const mine = p._myReactions?.has(emoji) || false;
       const cb = interactive
-        ? `onclick="window.__v3so.react('${esc(p.txid)}','${esc(emoji)}')" `
-        : `onclick="window.__v3so.open('${esc(p.txid)}')" `;
-      return `<span class="v3so-react-pill ${mine ? 'mine' : ''}" ${cb}>${emoji}<span class="v3so-react-count">${count}</span></span>`;
+        ? `onclick="window.__v3so.react(${jsq(p.txid)},${jsq(emoji)})" `
+        : `onclick="window.__v3so.open(${jsq(p.txid)})" `;
+      return `<span class="v3so-react-pill ${mine ? 'mine' : ''}" ${cb}>${esc(emoji)}<span class="v3so-react-count">${count}</span></span>`;
     }).join('');
   }
 
@@ -761,7 +764,7 @@
     // React/comment/boost anchor to #gp_<realTxid12> — an ephemeral post has no
     // real txid yet, so those stay off until it's promoted (A.5).
     const emojiPicker = (addr && !p.ephemeral) ? REACTIONS.map(e =>
-      `<button class="v3so-emoji-btn" title="${e}" onclick="window.__v3so.react('${esc(p.txid)}','${esc(e)}')">${e}</button>`
+      `<button class="v3so-emoji-btn" title="${e}" onclick="window.__v3so.react(${jsq(p.txid)},${jsq(e)})">${e}</button>`
     ).join('') : '';
     const reacts = _reactSummary(p, true);
     const boostScore = _boostScore(p);
@@ -790,7 +793,7 @@
       ${text ? `<div class="v3so-detail-body">${_linkifyTags(esc(text))}</div>` : ''}
       ${p.geo ? `<div id="v3so-minimap" style="height:150px;border:1px solid var(--c-border,#30363d);border-radius:8px;overflow:hidden;margin-bottom:12px"></div>` : ''}
       ${p.ephemeral ? `<div style="font-size:12px;color:var(--c-text3);margin-bottom:10px">⚡ Ephemeral — signed, PoW-stamped, not on chain. Reactions/comments/boost need a real txid — promote it first.</div>` : ''}
-      ${p.ephemeral && p.mine ? `<button class="v3so-promote-btn" onclick="window.__v3so.promotePost('${esc(p.txid)}')">⬆ Promote to chain</button><div id="v3so-promote-status" class="v3so-status"></div>` : ''}
+      ${p.ephemeral && p.mine ? `<button class="v3so-promote-btn" onclick="window.__v3so.promotePost(${jsq(p.txid)})">⬆ Promote to chain</button><div id="v3so-promote-status" class="v3so-status"></div>` : ''}
       <div class="v3so-detail-meta">
         ${p.ts ? `<span>${new Date(p.ts * 1000).toLocaleString()}</span>` : ''}
         ${p.pfRef ? `<span>from ${bc()?.profiles?.chipHtml?.(p.pfRef, { size: 14 }) || esc(p.pfRef.slice(0, 14)) + '…'}</span>` : ''}
@@ -817,7 +820,7 @@
         ${(addr && !p.ephemeral) ? `<div class="v3so-comment-form">
           <textarea id="v3so-comment-txt" placeholder="Add a comment…"></textarea>
           <div style="display:flex;gap:8px;align-items:center;margin-top:8px">
-            <button class="v3so-btn pri" onclick="window.__v3so.sendComment('${esc(p.txid)}')">Send</button>
+            <button class="v3so-btn pri" onclick="window.__v3so.sendComment(${jsq(p.txid)})">Send</button>
             <div id="v3so-comment-status" class="v3so-status"></div>
           </div>
         </div>` : (!p.ephemeral ? `<div style="font-size:12px;color:var(--c-text3);margin-top:8px">Connect wallet to comment.</div>` : '')}
@@ -831,13 +834,13 @@
           <span style="font-size:11px;color:var(--c-text2)">sats for</span>
           <input id="v3so-boost-days" type="number" min="1" max="90" value="7" title="days">
           <span style="font-size:11px;color:var(--c-text2)">days</span>
-          <button class="v3so-btn warn" onclick="window.__v3so.boostPost('${esc(p.txid)}')">⚡ Boost</button>
+          <button class="v3so-btn warn" onclick="window.__v3so.boostPost(${jsq(p.txid)})">⚡ Boost</button>
         </div>
       </div>` : ''}
 
       <div style="margin-top:14px;display:flex;gap:8px">
-        ${p.geo ? `<button class="v3so-btn ghost" onclick="window.__v3so.showOnMap('${esc(p.txid)}')">🗺 Show on Map</button>` : ''}
-        <button class="v3so-btn ghost" onclick="window.__v3so.copyLink('${esc(p.txid)}')">🔗 Copy Link</button>
+        ${p.geo ? `<button class="v3so-btn ghost" onclick="window.__v3so.showOnMap(${jsq(p.txid)})">🗺 Show on Map</button>` : ''}
+        <button class="v3so-btn ghost" onclick="window.__v3so.copyLink(${jsq(p.txid)})">🔗 Copy Link</button>
       </div>
     </div>`;
   }
@@ -866,7 +869,7 @@
         <div style="display:flex;gap:2px;margin-bottom:8px" id="v3so-star-row">${stars}</div>
         <textarea id="v3so-review-txt" placeholder="${mine ? 'Update your review…' : 'Leave a review (optional text)…'}">${esc(mine?.text || '')}</textarea>
         <div style="display:flex;gap:8px;align-items:center;margin-top:8px">
-          <button class="v3so-btn pri" onclick="window.__v3so.submitReview('${esc(p.txid)}')">${mine ? 'Update Review' : 'Submit Review'}</button>
+          <button class="v3so-btn pri" onclick="window.__v3so.submitReview(${jsq(p.txid)})">${mine ? 'Update Review' : 'Submit Review'}</button>
           <div id="v3so-review-status" class="v3so-status"></div>
         </div>
       </div>` : `<div style="font-size:12px;color:var(--c-text3);margin-top:8px">Connect wallet to review.</div>`}

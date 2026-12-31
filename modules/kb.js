@@ -127,6 +127,9 @@
   // the Admin tab (isOwner() requires S.meta, but only Admin can publish it).
   const canAdmin = () => isOwner() || (S.metaLoaded && !S.meta && !!myAddr());
   const isSub    = () => S.subStatus === 'subscribed' || isOwner();
+  // Inside the code of an inline handler: onclick="f(${jsq(x)})", no quotes around it. esc() alone does not hold there: the browser turns &#39; back
+  // into ' before it runs the code, so a quote in somebody's record ran as code in the page that holds the wallet key (until 2026-12-31).
+  function jsq(v) { return esc(JSON.stringify(String(v ?? ''))); }
   const esc      = s  => String(s ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
   const uid      = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
   const ago      = ms => { const s = Math.floor((Date.now() - ms) / 1000); if (s < 60) return s + 's'; if (s < 3600) return Math.floor(s / 60) + 'm'; if (s < 86400) return Math.floor(s / 3600) + 'h'; return Math.floor(s / 86400) + 'd'; };
@@ -1061,7 +1064,7 @@
       record: `KB_CMT|${commentId}|${S.kbId}|${ref}|0|${addr}|${textToHex(text.trim())}|${ts}`,
       anchors,
       label: 'Comment on KB',
-    }).catch(e => console.warn('KB_CMT draft failed:', e));
+    });
   }
 
   async function _addReaction(ref, emoji) {
@@ -1089,7 +1092,7 @@
       record: `KB_REACT|${reactId}|${S.kbId}|${ref}|${addr}|${emoji}|${Date.now()}`,
       anchors: [kbAnch, ...(anchor ? [anchor] : [])],
       label: 'React to KB content',
-    }).catch(() => {});
+    });
   }
 
   /* ─── Admin actions ────────────────────────────────────────────────────── */
@@ -1396,7 +1399,7 @@
       { id:'discuss',  label:'💬 Discuss'  },
       ...(canAdmin() ? [{ id:'admin', label:'⚙️ Admin' }] : []),
     ];
-    return `<div class="kb-tabs">${tabs.map(t => `<button class="kb-tab${S.tab===t.id?' on':''}" onclick="window.__v3kb.setTab('${t.id}')">${t.label}</button>`).join('')}</div>`;
+    return `<div class="kb-tabs">${tabs.map(t => `<button class="kb-tab${S.tab===t.id?' on':''}" onclick="window.__v3kb.setTab(${jsq(t.id)})">${t.label}</button>`).join('')}</div>`;
   }
   function _renderBody() {
     const el = _root?.querySelector('#kb-body');
@@ -1422,8 +1425,8 @@
   function _renderArtCard(cat) {
     const locked = !isSub() ? '🔒 Subscriber only' : '';
     return `
-<div class="kb-art-card" onclick="window.__v3kb.openArticle('${esc(cat.slug)}')">
-  <div class="kb-art-num">Chapter ${cat.n}</div>
+<div class="kb-art-card" onclick="window.__v3kb.openArticle(${jsq(cat.slug)})">
+  <div class="kb-art-num">Chapter ${esc(cat.n)}</div>
   <div class="kb-art-title">${esc(cat.title)}</div>
   <div class="kb-art-sum">${esc(cat.summary)}</div>
   <div class="kb-art-foot">
@@ -1515,7 +1518,7 @@
       if (msg) return _msgCardHtml(msg);
     }
     // 3. Fallback — no broken hardcoded URL
-    return `<span class="kb-msg-ref">📨 #${msgId}</span>`;
+    return `<span class="kb-msg-ref">📨 #${esc(msgId)}</span>`;
   }
 
   /* ─── Message card ────────────────────────────────────────────────────── */
@@ -1527,7 +1530,7 @@
     const myR      = S.myReactions[ref] || new Set();
     const reactHtml = Object.entries(reacts)
       .filter(([,c]) => c > 0)
-      .map(([e,c]) => `<span class="kb-react-pill${myR.has(e)?' mine':''}" onclick="window.__v3kb.react('${ref}','${esc(e)}')">${e} ${c}</span>`)
+      .map(([e,c]) => `<span class="kb-react-pill${myR.has(e)?' mine':''}" onclick="window.__v3kb.react(${jsq(ref)},${jsq(e)})">${esc(e)} ${c}</span>`)
       .join('');
     return `
 <div class="kb-msg-card">
@@ -1542,11 +1545,11 @@
     <div class="kb-msg-tags">${(msg.tags||[]).slice(0,3).map(t=>`<span class="kb-tag">${esc(t)}</span>`).join('')}</div>
     <div class="kb-msg-reactions">
       ${reactHtml}
-      <button class="kb-react-add-btn" onclick="window.__v3kb.toggleReactPicker('${ref}')">+</button>
+      <button class="kb-react-add-btn" onclick="window.__v3kb.toggleReactPicker(${jsq(ref)})">+</button>
     </div>
   </div>
   <div id="kb-rpicker-${esc(ref)}" style="display:none" class="kb-react-picker">
-    ${REACTIONS.map(e=>`<button class="kb-react-pick-btn" onclick="window.__v3kb.react('${ref}','${esc(e)}')">${e}</button>`).join('')}
+    ${REACTIONS.map(e=>`<button class="kb-react-pick-btn" onclick="window.__v3kb.react(${jsq(ref)},${jsq(e)})">${e}</button>`).join('')}
   </div>
 </div>`;
   }
@@ -1556,15 +1559,15 @@
     const reacts = S.reactions[ref] || {};
     const myR    = S.myReactions[ref] || new Set();
     const pills  = Object.entries(reacts).filter(([,c])=>c>0)
-      .map(([e,c]) => `<span class="kb-react-pill${myR.has(e)?' mine':''}" onclick="window.__v3kb.react('${esc(ref)}','${esc(e)}')">${e} ${c}</span>`)
+      .map(([e,c]) => `<span class="kb-react-pill${myR.has(e)?' mine':''}" onclick="window.__v3kb.react(${jsq(ref)},${jsq(e)})">${esc(e)} ${c}</span>`)
       .join('');
     return `
 <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-bottom:10px">
   ${pills}
-  <button class="kb-react-add-btn" onclick="window.__v3kb.toggleReactPicker('${esc(ref)}')">+ React</button>
+  <button class="kb-react-add-btn" onclick="window.__v3kb.toggleReactPicker(${jsq(ref)})">+ React</button>
 </div>
 <div id="kb-rpicker-${esc(ref)}" style="display:none" class="kb-react-picker">
-  ${REACTIONS.map(e=>`<button class="kb-react-pick-btn" onclick="window.__v3kb.react('${esc(ref)}','${esc(e)}')">${e}</button>`).join('')}
+  ${REACTIONS.map(e=>`<button class="kb-react-pick-btn" onclick="window.__v3kb.react(${jsq(ref)},${jsq(e)})">${e}</button>`).join('')}
 </div>`;
   }
 
@@ -1583,7 +1586,7 @@
 <div class="kb-cmt-form">
   <textarea class="kb-cmt-ta" id="kb-cmt-${esc(ref)}" placeholder="Add a comment (${CMT_MAX_LENGTH} chars max)…" maxlength="${CMT_MAX_LENGTH}">${esc(S.cmtInput[ref]||'')}</textarea>
   <div style="display:flex;justify-content:flex-end;margin-top:6px">
-    <button class="kb-btn kb-btn-primary" onclick="window.__v3kb.submitComment('${esc(ref)}')">Post comment</button>
+    <button class="kb-btn kb-btn-primary" onclick="window.__v3kb.submitComment(${jsq(ref)})">Post comment</button>
   </div>
 </div>` : `<div class="kb-status">Connect wallet to comment.</div>`;
 
@@ -1605,7 +1608,7 @@
     if (!S.searchQ) return `<div class="kb-empty">Enter a keyword to search articles and messages.</div>`;
     if (!S.searchRes.length) return `<div class="kb-empty">No results for "${esc(S.searchQ)}".</div>`;
     return `<div class="kb-search-res">${S.searchRes.map(r => `
-<div class="kb-res-card" onclick="window.__v3kb.openSearchResult('${esc(r.slug||'')}','${esc(r.ref||'')}')">
+<div class="kb-res-card" onclick="window.__v3kb.openSearchResult(${jsq(r.slug||'')},${jsq(r.ref||'')})">
   <div class="kb-res-topic">${esc(r.topic)}</div>
   <div class="kb-res-text">${r.snippet}</div>
 </div>`).join('')}</div>`;
@@ -1763,7 +1766,7 @@
     const items = S.catalog.map(c => {
       const cmts = S.comments[c.slug] || [];
       return `
-<div class="kb-discuss-card" onclick="window.__v3kb.openThread('${esc(c.slug)}')">
+<div class="kb-discuss-card" onclick="window.__v3kb.openThread(${jsq(c.slug)})">
   <div style="display:flex;justify-content:space-between;align-items:center">
     <div>
       <div style="font-size:11px;color:var(--c-accent,#58a6ff);font-weight:700;margin-bottom:3px">Chapter ${c.n}</div>
@@ -1779,7 +1782,7 @@
   <div class="kb-section-hd">Article Discussions</div>
   <div class="kb-discuss-list">${items}</div>
   <div class="kb-section-hd">Live activity</div>
-  ${S.liveLog.length ? S.liveLog.slice(0,5).map(e=>`<div class="kb-status">• ${e.type==='cmt'?'New comment on '+e.ref:'Reaction '+e.emoji+' on '+e.ref} — ${ago(e.ts)}</div>`).join('') : '<div class="kb-status">No recent activity.</div>'}
+  ${S.liveLog.length ? S.liveLog.slice(0,5).map(e=>`<div class="kb-status">• ${esc(e.type==='cmt'?'New comment on '+e.ref:'Reaction '+e.emoji+' on '+e.ref)} — ${ago(e.ts)}</div>`).join('') : '<div class="kb-status">No recent activity.</div>'}
 </div>`;
   }
   function _renderThread(ref) {
@@ -1820,8 +1823,8 @@
   <div class="kb-section-hd">KB Status</div>
   <div class="kb-sub-row"><span class="kb-sub-addr">KB ID</span><span style="font-family:monospace;font-size:11px">${esc(S.kbId)}</span></div>
   <div class="kb-sub-row"><span class="kb-sub-addr">Active period</span><span style="color:var(--c-accent)">${esc(period)}</span></div>
-  <div class="kb-sub-row"><span class="kb-sub-addr">Unlocked periods</span><span>${allPeriods.length ? allPeriods.join(', ') : '—'}</span></div>
-  <div class="kb-sub-row"><span class="kb-sub-addr">Price</span><span>${m?.priceSats||0} sat</span></div>
+  <div class="kb-sub-row"><span class="kb-sub-addr">Unlocked periods</span><span>${allPeriods.length ? esc(allPeriods.join(', ')) : '—'}</span></div>
+  <div class="kb-sub-row"><span class="kb-sub-addr">Price</span><span>${esc(m?.priceSats||0)} sat</span></div>
   <div class="kb-sub-row"><span class="kb-sub-addr">Owner</span><span style="font-family:monospace;font-size:10px">${esc(m?.ownerAddr||'not published')}</span></div>
   <div class="kb-sub-row"><span class="kb-sub-addr">Articles in catalog</span><span>${S.catalog.length}</span></div>
   <div class="kb-sub-row"><span class="kb-sub-addr">Articles on-chain</span><span>${Object.keys(S.articles).length}</span></div>
@@ -1882,7 +1885,7 @@
   <span class="kb-sub-addr">${esc(sub.addr)}</span>
   <span class="kb-sub-status ${sub.active?'active':'revoked'}">${sub.active?'active':'revoked'}</span>
   ${sub.expiry ? `<span style="font-size:10px;color:var(--c-text3)">${new Date(sub.expiry).toLocaleDateString()}</span>` : ''}
-  ${sub.active ? `<button class="kb-btn kb-btn-danger" onclick="window.__v3kb.revokeAccess('${esc(sub.addr)}')">Revoke</button>` : ''}
+  ${sub.active ? `<button class="kb-btn kb-btn-danger" onclick="window.__v3kb.revokeAccess(${jsq(sub.addr)})">Revoke</button>` : ''}
 </div>`).join('');
   }
   function _renderAdminRequests() {
@@ -1900,7 +1903,7 @@
     <div style="font-size:9px;color:var(--c-text3)">${ago(req.ts)} · payTxid: ${esc(req.payTxid?.slice(0,12)||'—')}</div>
   </div>
   ${alreadySub ? `<span class="kb-sub-status active">granted</span>` :
-    `<button class="kb-btn kb-btn-primary" onclick="window.__v3kb.grantFromReq('${esc(req.addr)}','${esc(req.eciesPub)}')">Grant Access</button>`}
+    `<button class="kb-btn kb-btn-primary" onclick="window.__v3kb.grantFromReq(${jsq(req.addr)},${jsq(req.eciesPub)})">Grant Access</button>`}
 </div>`;
     }).join('');
   }
@@ -1930,7 +1933,7 @@
   }
   function _renderAdminPublish() {
     const slugSelect = S.catalog.map(c =>
-      `<option value="${c.slug}" ${S.pubSlug===c.slug?'selected':''}>${c.n}. ${c.title.slice(0,50)}</option>`
+      `<option value="${esc(c.slug)}" ${S.pubSlug===c.slug?'selected':''}>${esc(c.n)}. ${esc(String(c.title).slice(0,50))}</option>`
     ).join('');
     return `
 <div>

@@ -24,6 +24,9 @@
     return Math.floor(h / 24) + 'd ago';
   }
 
+  // Inside the code of an inline handler: onclick="f(${jsq(x)})", no quotes around it. esc() alone does not hold there: the browser turns &#39; back
+  // into ' before it runs the code, so a quote in somebody's record ran as code in the page that holds the wallet key (until 2026-12-31).
+  function jsq(v) { return _esc(JSON.stringify(String(v ?? ''))); }
   function _esc(s) {
     if (s == null) return '';
     return String(s)
@@ -246,8 +249,8 @@
         <span class="v3ob-decoded-val${f.long ? ' v3ob-decoded-val--long' : ''}">${_esc(f.val)}</span>
       </div>`).join('');
     const typeLabel = decoded.subtypeLabel
-      ? `${_esc(decoded.type)} record — ${_esc(decoded.subtypeLabel)} <span style="color:#6b7280;font-size:9px">(${decoded.totalParts} fields)</span>`
-      : `${_esc(decoded.type)} record <span style="color:#6b7280;font-size:9px">(${decoded.totalParts} fields)</span>`;
+      ? `${_esc(decoded.type)} record — ${_esc(decoded.subtypeLabel)} <span style="color:#6b7280;font-size:9px">(${_esc(decoded.totalParts)} fields)</span>`
+      : `${_esc(decoded.type)} record <span style="color:#6b7280;font-size:9px">(${_esc(decoded.totalParts)} fields)</span>`;
     return `<div class="v3ob-decoded">
       <div class="v3ob-decoded-type">${typeLabel}</div>
       ${rows}
@@ -910,7 +913,7 @@
     const eid = _esc(item.id);
     const open = !!_expanded[eid];
     return `<div class="v3ob-subrow-wrap">
-      <div class="v3ob-subrow v3ob-subrow--clk" onclick="window.__v3ob_toggle('${eid}')" title="Show / hide details">
+      <div class="v3ob-subrow v3ob-subrow--clk" onclick="window.__v3ob_toggle(${jsq(item.id)})" title="Show / hide details">
         ${innerHtml}
         <span class="v3ob-rico">${open ? '▲' : '▼'}</span>
       </div>
@@ -984,13 +987,13 @@
       <div class="v3ob-ract" onclick="event.stopPropagation()">${_compactActions(item)}</div>
     `)).join('') : '';
     return `<div class="v3ob-group v3ob-group--bundle" style="margin-bottom:3px;border:1px solid var(--c-border,#30363d);border-radius:6px;overflow:hidden">
-      <div class="v3ob-group-header" style="padding:6px 10px" onclick="window.__v3ob_toggleGroup('bundle','${_esc(bundleId)}')" title="Collapse / expand group">
+      <div class="v3ob-group-header" style="padding:6px 10px" onclick="window.__v3ob_toggleGroup('bundle',${jsq(bundleId)})" title="Collapse / expand group">
         <span class="v3ob-group-icon">📦</span>
         <span class="v3ob-group-label">${_esc(label)}</span>
         <span class="v3ob-group-meta">${pending} pending${satsTotal ? ' · ' + satsTotal + ' sat' : ''}</span>
         <div class="v3ob-group-actions">
-          <button class="v3ob-ab v3ob-ab-bc" onclick="event.stopPropagation();window.__v3ob_broadcastBundle('${_esc(bundleId)}')">📤 All</button>
-          <button class="v3ob-ab v3ob-ab-rm" onclick="event.stopPropagation();window.__v3ob_dismissBundle('${_esc(bundleId)}')">✕</button>
+          <button class="v3ob-ab v3ob-ab-bc" onclick="event.stopPropagation();window.__v3ob_broadcastBundle(${jsq(bundleId)})">📤 All</button>
+          <button class="v3ob-ab v3ob-ab-rm" onclick="event.stopPropagation();window.__v3ob_dismissBundle(${jsq(bundleId)})">✕</button>
         </div>
         <span class="v3ob-rico">${open ? '▲' : '▼'}</span>
       </div>
@@ -1015,13 +1018,13 @@
       <div class="v3ob-ract" onclick="event.stopPropagation()">${_compactActions(item)}</div>
     `)).join('') : '';
     return `<div class="v3ob-group v3ob-group--bundle" style="margin-bottom:3px;border:1px solid var(--c-border,#30363d);border-radius:6px;overflow:hidden;border-left:3px solid #7c3aed">
-      <div class="v3ob-group-header" style="padding:6px 10px" onclick="window.__v3ob_toggleGroup('cd','${_esc(moduleId)}')" title="Collapse / expand group">
+      <div class="v3ob-group-header" style="padding:6px 10px" onclick="window.__v3ob_toggleGroup('cd',${jsq(moduleId)})" title="Collapse / expand group">
         <span class="v3ob-group-icon">🧩</span>
         <span class="v3ob-group-label">CD ${_esc(moduleId)} · ${items.length}/${total} chunks</span>
         <span class="v3ob-group-meta">${sent} sent · ${pending.length} pending</span>
         <div class="v3ob-group-actions">
-          ${pending.length ? `<button class="v3ob-ab v3ob-ab-bc" onclick="event.stopPropagation();window.__v3ob_broadcastChunks('${_esc(moduleId)}')">📤 Broadcast all ${pending.length}</button>` : ''}
-          <button class="v3ob-ab v3ob-ab-rm" onclick="event.stopPropagation();window.__v3ob_dismissChunks('${_esc(moduleId)}')">✕</button>
+          ${pending.length ? `<button class="v3ob-ab v3ob-ab-bc" onclick="event.stopPropagation();window.__v3ob_broadcastChunks(${jsq(moduleId)})">📤 Broadcast all ${pending.length}</button>` : ''}
+          <button class="v3ob-ab v3ob-ab-rm" onclick="event.stopPropagation();window.__v3ob_dismissChunks(${jsq(moduleId)})">✕</button>
         </div>
         <span class="v3ob-rico">${open ? '▲' : '▼'}</span>
       </div>
@@ -1051,13 +1054,13 @@
     }).join('') : '';
 
     return `<div class="v3ob-group v3ob-group--seq" style="margin-bottom:3px;border:1px solid var(--c-border,#30363d);border-radius:6px;overflow:hidden">
-      <div class="v3ob-group-header" style="padding:6px 10px" onclick="window.__v3ob_toggleGroup('seq','${_esc(seqId)}')" title="Collapse / expand group">
+      <div class="v3ob-group-header" style="padding:6px 10px" onclick="window.__v3ob_toggleGroup('seq',${jsq(seqId)})" title="Collapse / expand group">
         <span class="v3ob-group-icon">⛓</span>
         <span class="v3ob-group-label">${_esc(seqLabel)}</span>
         <span class="v3ob-group-meta">${sentCount}/${total}</span>
         <div class="v3ob-group-actions">
-          ${nextItem ? `<button class="v3ob-ab v3ob-ab-bc" onclick="event.stopPropagation();window.__v3ob_broadcast('${_esc(nextItem.id)}')">▶</button>` : ''}
-          <button class="v3ob-ab v3ob-ab-rm" onclick="event.stopPropagation();window.__v3ob_dismissSeq('${_esc(seqId)}')">✕</button>
+          ${nextItem ? `<button class="v3ob-ab v3ob-ab-bc" onclick="event.stopPropagation();window.__v3ob_broadcast(${jsq(nextItem.id)})">▶</button>` : ''}
+          <button class="v3ob-ab v3ob-ab-rm" onclick="event.stopPropagation();window.__v3ob_dismissSeq(${jsq(seqId)})">✕</button>
         </div>
         <span class="v3ob-rico">${open ? '▲' : '▼'}</span>
       </div>
@@ -1112,7 +1115,7 @@
   function _compactActions(item) {
     const eid = _esc(item.id);
     if (item.type === 'system_log' || item.status === 'info')
-      return `<button class="v3ob-ab v3ob-ab-rm" onclick="window.__v3ob_remove('${eid}')">✕</button>`;
+      return `<button class="v3ob-ab v3ob-ab-rm" onclick="window.__v3ob_remove(${jsq(item.id)})">✕</button>`;
     if (item.status === 'sent')
       return item.txid ? `<a class="v3ob-ab-link" href="https://whatsonchain.com/tx/${_esc(item.txid)}" target="_blank" rel="noopener">↗</a>` : '';
     if (item.status === 'broadcasting') {
@@ -1131,8 +1134,8 @@
       const since = Number(item.updatedAt || item.createdAt || 0);
       const STUCK_MS = 60000;
       if (since && (Date.now() - since) > STUCK_MS) {
-        return `<button class="v3ob-ab v3ob-ab-bc" onclick="window.__v3ob_broadcast('${eid}')" title="Stuck at 'broadcasting' — retry">↩</button>` +
-               `<button class="v3ob-ab v3ob-ab-rm" onclick="window.__v3ob_remove('${eid}')" aria-label="Discard this stuck draft. Nothing is sent; the draft is removed from the outbox." title="Discard stuck draft (nothing is broadcast)">✕</button>`;
+        return `<button class="v3ob-ab v3ob-ab-bc" onclick="window.__v3ob_broadcast(${jsq(item.id)})" title="Stuck at 'broadcasting' — retry">↩</button>` +
+               `<button class="v3ob-ab v3ob-ab-rm" onclick="window.__v3ob_remove(${jsq(item.id)})" aria-label="Discard this stuck draft. Nothing is sent; the draft is removed from the outbox." title="Discard stuck draft (nothing is broadcast)">✕</button>`;
       }
       return `<span style="font-size:10px;color:var(--c-text3)">…</span>`;
     }
@@ -1140,21 +1143,21 @@
     // wait for an on-chain condition. Merged in from the old shell `approvals`
     // view (which this module now fully replaces); handlers live on window.__v3.
     if (item.type === 'wait')
-      return `<button class="v3ob-ab v3ob-ab-bc" title="Check chain" onclick="window.__v3&&window.__v3.checkWaitCondition('${eid}')">🔍</button>` +
-             `<button class="v3ob-ab v3ob-ab-ok" title="Mark done" onclick="window.__v3&&window.__v3.markWaitDone('${eid}')">✅</button>` +
-             `<button class="v3ob-ab v3ob-ab-rm" onclick="window.__v3ob_remove('${eid}')">✕</button>`;
+      return `<button class="v3ob-ab v3ob-ab-bc" title="Check chain" onclick="window.__v3&&window.__v3.checkWaitCondition(${jsq(item.id)})">🔍</button>` +
+             `<button class="v3ob-ab v3ob-ab-ok" title="Mark done" onclick="window.__v3&&window.__v3.markWaitDone(${jsq(item.id)})">✅</button>` +
+             `<button class="v3ob-ab v3ob-ab-rm" onclick="window.__v3ob_remove(${jsq(item.id)})">✕</button>`;
     if (item.status === 'rejected')
-      return `<button class="v3ob-ab v3ob-ab-ok" onclick="window.__v3ob_recover('${eid}')">↩</button>` +
-             `<button class="v3ob-ab v3ob-ab-rm" onclick="window.__v3ob_remove('${eid}')">✕</button>`;
+      return `<button class="v3ob-ab v3ob-ab-ok" onclick="window.__v3ob_recover(${jsq(item.id)})">↩</button>` +
+             `<button class="v3ob-ab v3ob-ab-rm" onclick="window.__v3ob_remove(${jsq(item.id)})">✕</button>`;
     if (item.status === 'blocked')
       return `<span style="font-size:9px;color:var(--c-text3);padding:0 4px">⏸</span>` +
-             `<button class="v3ob-ab v3ob-ab-rm" onclick="window.__v3ob_remove('${eid}')">✕</button>`;
+             `<button class="v3ob-ab v3ob-ab-rm" onclick="window.__v3ob_remove(${jsq(item.id)})">✕</button>`;
     if (item.status === 'failed')
-      return `<button class="v3ob-ab v3ob-ab-bc" onclick="window.__v3ob_broadcast('${eid}')" title="Retry">↩</button>` +
-             `<button class="v3ob-ab v3ob-ab-rm" onclick="window.__v3ob_remove('${eid}')">✕</button>`;
+      return `<button class="v3ob-ab v3ob-ab-bc" onclick="window.__v3ob_broadcast(${jsq(item.id)})" title="Retry">↩</button>` +
+             `<button class="v3ob-ab v3ob-ab-rm" onclick="window.__v3ob_remove(${jsq(item.id)})">✕</button>`;
     // needs_approval / approved / auto_eligible → broadcast directly
-    return `<button class="v3ob-ab v3ob-ab-bc" onclick="window.__v3ob_broadcast('${eid}')" ${_bcastA11y(item)}>📤</button>` +
-           `<button class="v3ob-ab v3ob-ab-rm" onclick="window.__v3ob_remove('${eid}')" aria-label="Delete this draft from the outbox. Nothing is sent; the draft is discarded." title="Delete draft (nothing is broadcast)">✕</button>`;
+    return `<button class="v3ob-ab v3ob-ab-bc" onclick="window.__v3ob_broadcast(${jsq(item.id)})" ${_bcastA11y(item)}>📤</button>` +
+           `<button class="v3ob-ab v3ob-ab-rm" onclick="window.__v3ob_remove(${jsq(item.id)})" aria-label="Delete this draft from the outbox. Nothing is sent; the draft is discarded." title="Delete draft (nothing is broadcast)">✕</button>`;
   }
 
   // О16 + Фаза 6.8 (irreversibility-audit-2026-08-10.md) — closed together on
@@ -1242,7 +1245,7 @@
     const recType = (item.record && !isInfo) ? String(item.record).split('|')[0] : '';
 
     const typeBadge = recType ? `<span class="v3ob-tbadge">${_esc(recType)}</span>` : '';
-    const seqBadge  = (item.seqTotal > 1) ? `<span class="v3ob-sbadge">${item.seqStep||'?'}/${item.seqTotal}</span>` : '';
+    const seqBadge  = (item.seqTotal > 1) ? `<span class="v3ob-sbadge">${_esc(item.seqStep||'?')}/${_esc(item.seqTotal)}</span>` : '';
     const srcBadge  = item.source ? `<span class="v3ob-srcbadge">${_esc(item.source.replace('v3-',''))}</span>` : '';
     // Workflow gates (Этап 1): unresolved txid placeholder / conf-gate / wait timeout
     const hasPh     = item.record && String(item.record).includes('{{');
@@ -1274,7 +1277,7 @@
     // No status dot/badge — queued drafts are just "ready", and that's the implicit
     // default. Failure is surfaced by the inline error line below instead.
     const headerHtml = `
-      <div class="v3ob-row-hdr" onclick="window.__v3ob_toggle('${eid}')">
+      <div class="v3ob-row-hdr" onclick="window.__v3ob_toggle(${jsq(id)})">
         <span class="v3ob-rlabel" title="${_esc(item.label || id)}">${_esc(item.label || id)}</span>
         ${typeBadge}${seqBadge}${phBadge}${confBadge}${materializedBadge}${gateBadge}${waitTimeoutBadge}${srcBadge}
         ${ago ? `<span class="v3ob-rtime">${_esc(ago)}</span>` : ''}
@@ -1317,7 +1320,7 @@
     const m = item.plannedActionKind === 'ordinal_inscribe' && !['sent', 'rejected'].includes(item.status) ? item.meta || {} : {};
     if (!/^image\/(png|jpeg|gif|webp)$/.test(m.contentType || '') || !/^([0-9a-f]{2})+$/.test(m.contentHex || '')) return '';
     let bin = ''; for (let i = 0; i < m.contentHex.length; i += 2) bin += String.fromCharCode(parseInt(m.contentHex.substr(i, 2), 16));
-    return `<img alt="The picture of this NFT" src="data:${m.contentType};base64,${btoa(bin)}" style="display:block;width:min(100%,280px);border-radius:4px;margin:0 0 10px">`;
+    return `<img alt="The picture of this NFT" src="data:${_esc(m.contentType)};base64,${btoa(bin)}" style="display:block;width:min(100%,280px);border-radius:4px;margin:0 0 10px">`;
   }
   /** Who else is paid by an NFT draft, and how much: the author's fee of the app it was made in, the price of a seed. */
   function _payeeOf(item) {

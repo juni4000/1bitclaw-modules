@@ -80,6 +80,9 @@
 
   const MC  = () => window.BitClawMapCore;
   const bc  = () => _ctx?.bitclaw;
+  // Inside the code of an inline handler: onclick="f(${jsq(x)})", no quotes around it. esc() alone does not hold there: the browser turns &#39; back
+  // into ' before it runs the code, so a quote in somebody's record ran as code in the page that holds the wallet key (until 2026-12-31).
+  function jsq(v) { return esc(JSON.stringify(String(v ?? ''))); }
   const esc = s => String(s ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
   const $   = id => _container?.querySelector('#'+id);
   const _map = () => _view?.map || null;
@@ -292,12 +295,12 @@
     return `<div style="font-family:inherit;min-width:190px">
       <div style="font-weight:700;font-size:13px;color:#e6edf3;margin-bottom:7px">📍 <span style="font-family:monospace">${esc(hash)}</span> · ${info.count} item${info.count>1?'s':''}</div>
       <div style="display:flex;gap:5px;flex-wrap:wrap">
-        <button ${b} onclick="__v3d.cellZoom('${esc(hash)}')">Zoom in</button>
-        <button ${b} onclick="__v3d.cellNav('taskboard','${esc(hash)}')">Tasks here</button>
-        <button ${b} onclick="__v3d.cellNav('social','${esc(hash)}')">Posts here</button>
-        <button ${b} title="Copy area link" onclick="navigator.clipboard?.writeText?.('${esc(link)}');this.textContent='✓'">⧉</button>
-        <button ${b} class="v3d-pro" title="Derived anchor address + history" onclick="__v3d.inspect('${esc(hash)}')">Inspect</button>
-        <button ${b} title="Watch this area — get a toast when something new posts here" onclick="__v3d.toggleWatch('${esc(hash)}', this)">${_isWatched(hash) ? '🔔 Watching' : '🔕 Watch'}</button>
+        <button ${b} onclick="__v3d.cellZoom(${jsq(hash)})">Zoom in</button>
+        <button ${b} onclick="__v3d.cellNav('taskboard',${jsq(hash)})">Tasks here</button>
+        <button ${b} onclick="__v3d.cellNav('social',${jsq(hash)})">Posts here</button>
+        <button ${b} title="Copy area link" onclick="navigator.clipboard?.writeText?.(${jsq(link)});this.textContent='✓'">⧉</button>
+        <button ${b} class="v3d-pro" title="Derived anchor address + history" onclick="__v3d.inspect(${jsq(hash)})">Inspect</button>
+        <button ${b} title="Watch this area — get a toast when something new posts here" onclick="__v3d.toggleWatch(${jsq(hash)}, this)">${_isWatched(hash) ? '🔔 Watching' : '🔕 Watch'}</button>
       </div>
     </div>`;
   }
@@ -310,7 +313,7 @@
     const hash = MC().GeoUtil.encode(latlng.lat, latlng.lng, prec);
     const html = `<div class="v3d-pop">
       <button class="v3d-cta" onclick="__v3d.ctaPost(${latlng.lat},${latlng.lng})">${_svg('plus', 18)}Post here</button>
-      <button class="v3d-ghost v3d-pro" onclick="__v3d.ctaInspect('${esc(hash)}')">Inspect ${esc(hash)}</button></div>`;
+      <button class="v3d-ghost v3d-pro" onclick="__v3d.ctaInspect(${jsq(hash)})">Inspect ${esc(hash)}</button></div>`;
     L.popup({ closeButton: true, className: 'v3d-popup' }).setLatLng(latlng).setContent(html).openOn(m);
   }
 
@@ -509,7 +512,7 @@
     el.style.display = 'inline-flex';
     const levels = Object.entries(snap.levels || {}).sort((a, b) => a[0].length - b[0].length);
     const parts = levels.map(([gh, n]) =>
-      `<span style="cursor:pointer" onclick="event.stopPropagation();__v3d.panGeo('${esc(gh)}')">${esc(gh)} ${n}</span>`);
+      `<span style="cursor:pointer" onclick="event.stopPropagation();__v3d.panGeo(${jsq(gh)})">${esc(gh)} ${n}</span>`);
     const layerOn = _state.presenceLayer;
     el.innerHTML = `<span style="cursor:pointer;${layerOn ? 'filter:none' : 'opacity:.7'}" title="Toggle presence layer on the map" onclick="event.stopPropagation();__v3d.togglePresenceLayer()">👥${layerOn ? '✦' : ''} ${snap.total}</span>${parts.length ? ' · ' + parts.join(' · ') : ''}`;
     el.title = (snap._local === false ? 'Federated across relays' : 'This relay only') + ' — click 👥 to toggle the map layer, a level to pan';
@@ -573,7 +576,7 @@
       const label = `👥${cell.ping ? '✦' : ''} ${n || 1}`;
       const icon = window.L.divIcon({
         className: 'v3d-presence-cell',
-        html: `<span onclick="event.stopPropagation();__v3d.panGeo('${esc(gh)}')" title="${esc(gh)} — ${n} here${cell.ping ? ' (live ping)' : ''}${m._local === false ? ' · federated' : ''}" style="display:inline-flex;align-items:center;gap:2px;background:rgba(56,139,253,.88);color:#fff;border:1px solid rgba(120,180,255,.9);border-radius:10px;padding:1px 7px;font:600 11px/1.4 system-ui,sans-serif;white-space:nowrap;cursor:pointer;box-shadow:0 1px 4px rgba(0,0,0,.4)">${label}</span>`,
+        html: `<span onclick="event.stopPropagation();__v3d.panGeo(${jsq(gh)})" title="${esc(gh)} — ${n} here${cell.ping ? ' (live ping)' : ''}${m._local === false ? ' · federated' : ''}" style="display:inline-flex;align-items:center;gap:2px;background:rgba(56,139,253,.88);color:#fff;border:1px solid rgba(120,180,255,.9);border-radius:10px;padding:1px 7px;font:600 11px/1.4 system-ui,sans-serif;white-space:nowrap;cursor:pointer;box-shadow:0 1px 4px rgba(0,0,0,.4)">${label}</span>`,
         iconSize: null,
       });
       window.L.marker([d.lat, d.lon], { icon, interactive: true, keyboard: false }).addTo(_presenceLayerGroup);
@@ -794,7 +797,7 @@
       <div class="v3d-cell-hdr">
         <span style="font-weight:700;font-size:14px;color:var(--c-text)">⚓ <span style="font-family:monospace;color:var(--c-accent)">${esc(hash)}</span></span>
         <span style="display:flex;gap:6px;align-items:center">
-          <button class="v3d-insp-watch${_isWatched(hash)?' on':''}" onclick="__v3d.toggleWatch('${esc(hash)}', this)" style="${_INSP_BTN}">${_isWatched(hash) ? '🔔 Watching' : '🔕 Watch'}</button>
+          <button class="v3d-insp-watch${_isWatched(hash)?' on':''}" onclick="__v3d.toggleWatch(${jsq(hash)}, this)" style="${_INSP_BTN}">${_isWatched(hash) ? '🔔 Watching' : '🔕 Watch'}</button>
           <button title="Deselect cell" onclick="__v3d.clearCellSelection()" style="background:transparent;border:none;color:var(--c-text3);font-size:18px;cursor:pointer;padding:0 4px">✕</button>
         </span>
       </div>
@@ -1184,7 +1187,7 @@
     if (!el) return;
     if (_state.tag || !_tagCloud.length) { el.style.display = 'none'; el.innerHTML = ''; $('v3d-root')?.removeAttribute('data-tags'); return; }
     el.style.display = 'flex'; $('v3d-root')?.setAttribute('data-tags', '');
-    el.innerHTML = _tagCloud.map(t => `<span class="v3d-chip" onclick="__v3d.setTag('${esc(t)}')">#${esc(t)}</span>`).join('');
+    el.innerHTML = _tagCloud.map(t => `<span class="v3d-chip" onclick="__v3d.setTag(${jsq(t)})">#${esc(t)}</span>`).join('');
   }
 
   function _updateTimeChips() {
@@ -1204,10 +1207,10 @@
     // the current viewport — click opens the inspector, which includes its
     // derived address + history row. Follows the map (re-rendered on settle).
     const g4 = _view?.getViewGeo?.(4) || '';
-    const geoChip = g4 ? `<span class="v3d-chip v3d-pro" title="This tag in cell ${esc(g4)} (tagGeoAnchor) — click to inspect the on-chain bucket" style="font-family:monospace" onclick="__v3d.inspect('${esc(g4)}')">@${esc(g4)}</span>` : '';
+    const geoChip = g4 ? `<span class="v3d-chip v3d-pro" title="This tag in cell ${esc(g4)} (tagGeoAnchor) — click to inspect the on-chain bucket" style="font-family:monospace" onclick="__v3d.inspect(${jsq(g4)})">@${esc(g4)}</span>` : '';
     el.innerHTML = `<span style="display:inline-flex;align-items:center;gap:6px;background:rgba(247,147,26,.12);border:1px solid var(--c-accent);color:var(--c-accent);border-radius:20px;padding:7px 10px 7px 14px;font-size:14px;font-weight:700;white-space:nowrap">
       #${esc(_state.tag)}
-      <button title="Copy /t/ link" onclick="navigator.clipboard?.writeText?.('${esc(url)}');this.textContent='✓';setTimeout(()=>this.textContent='⧉',1200)" style="background:transparent;border:none;color:var(--c-accent);cursor:pointer;font-size:11px;padding:0">⧉</button>
+      <button title="Copy /t/ link" onclick="navigator.clipboard?.writeText?.(${jsq(url)});this.textContent='✓';setTimeout(()=>this.textContent='⧉',1200)" style="background:transparent;border:none;color:var(--c-accent);cursor:pointer;font-size:11px;padding:0">⧉</button>
       <button title="Clear tag filter" onclick="__v3d.clearTag()" style="background:transparent;border:none;color:var(--c-accent);cursor:pointer;font-size:13px;padding:0">✕</button>
     </span>${geoChip}`;
   }
@@ -1362,7 +1365,7 @@
   /* ── Clickable #tags in free text (call on ALREADY-ESCAPED text) ───────────── */
   function _linkifyTags(escapedText) {
     return String(escapedText || '').replace(/#([\p{L}\p{N}][\p{L}\p{N}_-]{1,23})/gu, (m, t) =>
-      `<a href="javascript:void 0" onclick="event.stopPropagation();__v3d.setTag('${esc(t)}')" style="color:var(--c-accent);text-decoration:none;font-weight:600">${m}</a>`);
+      `<a href="javascript:void 0" onclick="event.stopPropagation();__v3d.setTag(${jsq(t)})" style="color:var(--c-accent);text-decoration:none;font-weight:600">${m}</a>`);
   }
 
   /* ── Rich popup (enhanced vs map-core default) ─────────────────────────────── */
@@ -1372,7 +1375,7 @@
       <div class="v3d-pop-k" style="color:${ui.c}">${ui.label}${item.sats > 0 ? ` · ${esc(Number(item.sats).toLocaleString('en-US'))} sat` : ''}</div>
       <div class="v3d-pop-t">${esc(item.title || 'Untitled')}</div>
       ${desc ? `<div class="v3d-pop-d">${_linkifyTags(esc(desc.slice(0, 140)))}</div>` : ''}
-      <button class="v3d-cta" onclick="__v3d.openItem('${esc(item.id)}')">Open</button>
+      <button class="v3d-cta" onclick="__v3d.openItem(${jsq(item.id)})">Open</button>
     </div>`;
   }
 
@@ -1407,7 +1410,7 @@
 
   function _cardHtml(d) {
     const ui = _kindUi(d.kind), desc = _shownDesc(d);
-    return `<div class="v3d-card" role="button" tabindex="0" onclick="__v3d.openItem('${esc(d.id)}')" onkeydown="if(event.key==='Enter'&&event.target===this)this.click()" onmouseenter="__v3d.hoverItem('${esc(d.txid || d.id)}')" onmouseleave="__v3d.unhoverItem()">
+    return `<div class="v3d-card" role="button" tabindex="0" onclick="__v3d.openItem(${jsq(d.id)})" onkeydown="if(event.key==='Enter'&&event.target===this)this.click()" onmouseenter="__v3d.hoverItem(${jsq(d.txid || d.id)})" onmouseleave="__v3d.unhoverItem()">
       <div class="v3d-ico" style="background:${ui.c}26;color:${ui.c}">${_svg(_iconKey(d), 24)}</div>
       <div class="v3d-body">
         <div class="v3d-title">${esc(d.title)}</div>
@@ -1706,11 +1709,11 @@
     const rtype = item.rtype || String(item.raw || '').split('|')[0];
     const modBtnStyle = 'style="background:rgba(88,166,255,.15);border:1px solid #58a6ff44;color:#58a6ff;border-radius:7px;padding:8px 16px;cursor:pointer;font-size:13px;font-family:inherit"';
     const openModuleBtn = item.txid && rtype === 'TK'
-      ? `<button onclick="__v3d.goModule('taskboard','${esc(item.txid)}')" ${modBtnStyle}>Open the task</button>`
+      ? `<button onclick="__v3d.goModule('taskboard',${jsq(item.txid)})" ${modBtnStyle}>Open the task</button>`
       : item.txid && rtype === 'GP'
-      ? `<button onclick="__v3d.goModule('social','${esc(item.txid)}')" ${modBtnStyle}>Open the post</button>`
+      ? `<button onclick="__v3d.goModule('social',${jsq(item.txid)})" ${modBtnStyle}>Open the post</button>`
       : item.txid && (rtype === 'AG' || rtype === 'AG2')
-      ? `<button onclick="__v3d.goModule('run-agent','${esc(item.txid)}')" ${modBtnStyle}>Open the agent</button>` : '';
+      ? `<button onclick="__v3d.goModule('run-agent',${jsq(item.txid)})" ${modBtnStyle}>Open the agent</button>` : '';
     overlay.innerHTML = `<div class="v3d-panel">
       <div style="display:flex;align-items:flex-start;justify-content:space-between;margin-bottom:12px">
         <div>
@@ -1725,19 +1728,19 @@
         <button onclick="document.getElementById('v3d-overlay')?.remove()" style="background:transparent;border:none;color:var(--c-text3);font-size:20px;cursor:pointer;padding:0 4px;flex-shrink:0">✕</button>
       </div>
       ${item.desc?`<div style="font-size:15px;color:var(--c-text2);line-height:1.55;margin-bottom:14px">${_linkifyTags(esc(_shownDesc(item)))}</div>`:''}
-      ${item.geo?`<div style="font-size:14px;color:var(--c-text3);margin-bottom:10px;cursor:pointer" onclick="document.getElementById('v3d-overlay')?.remove();__v3d.panGeo('${esc(item.geo)}')"><span style="color:#58a6ff">Show on the map</span> · ${esc(_distanceText(item.geo))} <span class="v3d-pro">· ${esc(item.geo)}</span></div>`:''}
+      ${item.geo?`<div style="font-size:14px;color:var(--c-text3);margin-bottom:10px;cursor:pointer" onclick="document.getElementById('v3d-overlay')?.remove();__v3d.panGeo(${jsq(item.geo)})"><span style="color:#58a6ff">Show on the map</span> · ${esc(_distanceText(item.geo))} <span class="v3d-pro">· ${esc(item.geo)}</span></div>`:''}
       ${item.ephemeral?`<div style="font-size:12px;color:var(--c-text3);margin-bottom:10px">Signed by its author, but not saved on the blockchain: it can disappear.</div>`:''}
       ${item.ephemeral && item.authorAddr?`<div style="margin-bottom:10px" id="v3d-attr-${esc(item.id)}">${bc()?.profiles?.chipHtml?.(item.authorAddr, { size: 16 }) || ''}</div>`:''}
       <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:16px">
         ${isApp
           ? (installed
-              ? `<button onclick="__v3d.uninstallApp('${esc(item.id)}');document.getElementById('v3d-overlay')?.remove()" style="background:transparent;border:1px solid var(--c-border2);color:var(--c-text2);border-radius:7px;padding:8px 16px;cursor:pointer;font-size:13px;font-family:inherit">✕ Uninstall</button>
-                 <button onclick="window.__v3?.nav?.('app-${esc(item.id)}');document.getElementById('v3d-overlay')?.remove()" style="background:var(--c-bg3);border:1px solid var(--c-border2);color:var(--c-text);font-weight:600;border-radius:7px;padding:8px 16px;cursor:pointer;font-size:13px;font-family:inherit">▶ Launch</button>`
-              : `<button onclick="__v3d.installApp('${esc(item.id)}');document.getElementById('v3d-overlay')?.remove()" style="background:var(--c-accent);border:none;color:#000;font-weight:700;border-radius:7px;padding:8px 18px;cursor:pointer;font-size:13px;font-family:inherit">+ Install</button>`)
-          : `${openModuleBtn}${(item.txid || (item.ephemeral && item.authorAddr))?`<button onclick="__v3d.msgItem('${esc(item.id)}')" ${modBtnStyle}>Message</button>`:''}`
+              ? `<button onclick="__v3d.uninstallApp(${jsq(item.id)});document.getElementById('v3d-overlay')?.remove()" style="background:transparent;border:1px solid var(--c-border2);color:var(--c-text2);border-radius:7px;padding:8px 16px;cursor:pointer;font-size:13px;font-family:inherit">✕ Uninstall</button>
+                 <button onclick="window.__v3?.nav?.(${jsq('app-' + item.id)});document.getElementById('v3d-overlay')?.remove()" style="background:var(--c-bg3);border:1px solid var(--c-border2);color:var(--c-text);font-weight:600;border-radius:7px;padding:8px 16px;cursor:pointer;font-size:13px;font-family:inherit">▶ Launch</button>`
+              : `<button onclick="__v3d.installApp(${jsq(item.id)});document.getElementById('v3d-overlay')?.remove()" style="background:var(--c-accent);border:none;color:#000;font-weight:700;border-radius:7px;padding:8px 18px;cursor:pointer;font-size:13px;font-family:inherit">+ Install</button>`)
+          : `${openModuleBtn}${(item.txid || (item.ephemeral && item.authorAddr))?`<button onclick="__v3d.msgItem(${jsq(item.id)})" ${modBtnStyle}>Message</button>`:''}`
         }
-        ${item.ephemeral && item.mine?`<button onclick="__v3d.promoteItem('${esc(item.id)}')" style="background:var(--c-accent);border:none;color:#000;font-weight:700;border-radius:7px;padding:8px 16px;cursor:pointer;font-size:13px;font-family:inherit">Save on the blockchain</button>`:''}
-        ${link?`<button onclick="navigator.clipboard?.writeText?.('${esc(link)}');this.textContent='✓ Copied!';setTimeout(()=>this.textContent='Copy link',1600)" style="background:transparent;border:1px solid var(--c-border2);color:var(--c-text3);border-radius:7px;padding:8px 14px;cursor:pointer;font-size:13px;font-family:inherit">Copy link</button>`:''}
+        ${item.ephemeral && item.mine?`<button onclick="__v3d.promoteItem(${jsq(item.id)})" style="background:var(--c-accent);border:none;color:#000;font-weight:700;border-radius:7px;padding:8px 16px;cursor:pointer;font-size:13px;font-family:inherit">Save on the blockchain</button>`:''}
+        ${link?`<button onclick="navigator.clipboard?.writeText?.(${jsq(link)});this.textContent='✓ Copied!';setTimeout(()=>this.textContent='Copy link',1600)" style="background:transparent;border:1px solid var(--c-border2);color:var(--c-text3);border-radius:7px;padding:8px 14px;cursor:pointer;font-size:13px;font-family:inherit">Copy link</button>`:''}
         ${item.txid?`<a href="https://whatsonchain.com/tx/${esc(item.txid)}" target="_blank" style="display:inline-flex;align-items:center;font-size:12px;color:#58a6ff;text-decoration:none;border:1px solid var(--c-border2);border-radius:7px;padding:7px 12px">Transaction</a>`:''}
       </div>
       ${item.ephemeral && item.mine?`<div id="v3d-promote-status" style="font-size:11px;color:var(--c-text3);margin-bottom:8px"></div>`:''}
@@ -1990,11 +1993,11 @@
       const item = 'class="v3d-geo-menu-item"';
       const watches = _loadWatches();
       const watchRows = watches.map(w =>
-        `<button ${item} style="display:flex;justify-content:space-between;gap:8px" onclick="event.stopPropagation();__v3d.panGeo('${esc(w.hash)}')"><span style="font-family:monospace">🔔 ${esc(w.hash)}</span><span style="color:var(--c-text3);cursor:pointer" title="Stop watching" onclick="event.stopPropagation();__v3d.unwatch('${esc(w.hash)}')">✕</span></button>`).join('');
+        `<button ${item} style="display:flex;justify-content:space-between;gap:8px" onclick="event.stopPropagation();__v3d.panGeo(${jsq(w.hash)})"><span style="font-family:monospace">🔔 ${esc(w.hash)}</span><span style="color:var(--c-text3);cursor:pointer" title="Stop watching" onclick="event.stopPropagation();__v3d.unwatch(${jsq(w.hash)})">✕</span></button>`).join('');
       menu.innerHTML = `
         <button ${item} onclick="__v3d.copyAreaLink(this)">⧉ Copy area link · <span style="font-family:monospace">${esc(hash)}</span></button>
         <button ${item} onclick="__v3d.copyViewLink(this)">⧉ Copy view link</button>
-        ${hash ? `<button ${item} onclick="event.stopPropagation();__v3d.toggleWatch('${esc(hash)}', null);__v3d.geoMenu()">${_isWatched(hash) ? '🔕 Unwatch this area' : '🔔 Watch this area'}</button>` : ''}
+        ${hash ? `<button ${item} onclick="event.stopPropagation();__v3d.toggleWatch(${jsq(hash)}, null);__v3d.geoMenu()">${_isWatched(hash) ? '🔕 Unwatch this area' : '🔔 Watch this area'}</button>` : ''}
         <button ${item} id="v3d-pcap-item" onclick="event.stopPropagation();__v3d.cyclePresenceCap()">${cap === 'off' ? '🔒' : '🔓'} Presence privacy: ${esc(cap)}</button>
         ${watches.length ? `<div style="font-size:10px;color:var(--c-text3);padding:5px 12px 2px;border-top:1px solid var(--c-border)">Watched areas (${watches.length}/${WATCH_CAP})</div>${watchRows}` : ''}`;
       menu.style.display = 'flex';
@@ -2230,7 +2233,7 @@
           if (mp.item)          _openItemDeepLink(String(mp.item).toLowerCase());
         }, 320);
       } catch (e) {
-        container.innerHTML = `<div style="color:#f85149;padding:20px;font-family:monospace"><b>Discover:</b> ${e.message}</div>`;
+        container.innerHTML = `<div style="color:#f85149;padding:20px;font-family:monospace"><b>Discover:</b> ${esc(e.message)}</div>`;
       }
     },
 

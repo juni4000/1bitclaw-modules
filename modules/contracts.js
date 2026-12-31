@@ -1422,7 +1422,7 @@
 
   /* ── Helpers ──────────────────────────────────────────────────────────────── */
   function esc(s) {
-    return String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+    return String(s === 0 ? 0 : s || '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
   }
 
   /* ── Native dialog replacements (2026-08-12) ─────────────────────────────
@@ -2546,7 +2546,7 @@
       try {
         const items = (await _scanOrdinals(addr)) || [];
         box.innerHTML = items.length ? items.slice(0, 20).map(it =>
-          `<button type="button" class="vc-btn xs" data-fh-act="fill" data-fh-value="${esc(_fhOutpointHex(it.txid, it.vout))}" style="justify-content:flex-start;text-align:left">${it.kind === 'ft' ? '🪙 ' + esc(it.sym || it.id || 'FT') : '🖼 ' + esc(it.contentType || 'NFT')} · ${esc(it.txid.slice(0, 12))}…:${it.vout}</button>`
+          `<button type="button" class="vc-btn xs" data-fh-act="fill" data-fh-value="${esc(_fhOutpointHex(it.txid, it.vout))}" style="justify-content:flex-start;text-align:left">${it.kind === 'ft' ? '🪙 ' + esc(it.sym || it.id || 'FT') : '🖼 ' + esc(it.contentType || 'NFT')} · ${esc(it.txid.slice(0, 12))}…:${esc(it.vout)}</button>`
         ).join('') : '<span class="vc-fh-note warn">no inscribed 1Sat UTXOs found on your address</span>';
       } catch (e) { box.innerHTML = `<span class="vc-fh-note err">scan failed: ${esc(e?.message || e)}</span>`; }
       return;
@@ -3354,13 +3354,13 @@
     const ac = c.authClass || {};
     return `
       <details class="vc-collapsible pro-only" style="margin:6px 0">
-        <summary style="cursor:pointer;font-size:10px;color:var(--c-text3)">📊 Coverage (${c.total || 0} methods, ${data.generated || '?'})</summary>
+        <summary style="cursor:pointer;font-size:10px;color:var(--c-text3)">📊 Coverage (${c.total || 0} methods, ${esc(data.generated || '?')})</summary>
         <div style="font-size:9px;color:var(--c-text3);line-height:1.7;padding:4px 2px 2px">
-          <div>⚡ browser spend: <b style="color:var(--c-text2)">${c.browserSpend || 0}</b>/${c.total || 0} · Yours-signable: <b style="color:var(--c-text2)">${c.yours || 0}</b></div>
-          <div>⚙ headless-executable (recipe/builder): <b style="color:var(--c-text2)">${c.headlessExecutable || 0}</b>/${c.total || 0}</div>
-          <div>🤝 co-sign: <b style="color:var(--c-text2)">${c.cosignLive || 0}</b> live · <b style="color:var(--c-text2)">${c.cosignWf || 0}</b> async workflow</div>
-          <div>⚠ proof-gated: <b style="color:var(--c-text2)">${c.proofGated || 0}</b></div>
-          <div>authClass: permissionless <b style="color:var(--c-text2)">${ac.permissionless || 0}</b> · participant <b style="color:var(--c-text2)">${ac.participant || 0}</b> · owner <b style="color:var(--c-text2)">${ac.owner || 0}</b> · proof <b style="color:var(--c-text2)">${ac.proof || 0}</b></div>
+          <div>⚡ browser spend: <b style="color:var(--c-text2)">${esc(c.browserSpend || 0)}</b>/${c.total || 0} · Yours-signable: <b style="color:var(--c-text2)">${esc(c.yours || 0)}</b></div>
+          <div>⚙ headless-executable (recipe/builder): <b style="color:var(--c-text2)">${esc(c.headlessExecutable || 0)}</b>/${c.total || 0}</div>
+          <div>🤝 co-sign: <b style="color:var(--c-text2)">${esc(c.cosignLive || 0)}</b> live · <b style="color:var(--c-text2)">${esc(c.cosignWf || 0)}</b> async workflow</div>
+          <div>⚠ proof-gated: <b style="color:var(--c-text2)">${esc(c.proofGated || 0)}</b></div>
+          <div>authClass: permissionless <b style="color:var(--c-text2)">${esc(ac.permissionless || 0)}</b> · participant <b style="color:var(--c-text2)">${esc(ac.participant || 0)}</b> · owner <b style="color:var(--c-text2)">${esc(ac.owner || 0)}</b> · proof <b style="color:var(--c-text2)">${esc(ac.proof || 0)}</b></div>
         </div>
       </details>`;
   }
@@ -4088,7 +4088,7 @@
           <div class="vc-state-chips">
             ${STATE_CHIPS.map(sc => {
               const on = clauses.some(cl => cl.type === 'is' && cl.value === sc.token && !cl.negate);
-              return `<button class="vc-cat vc-state-chip${on?' on':''}" data-is-token="${sc.token}">${sc.label}</button>`;
+              return `<button class="vc-cat vc-state-chip${on?' on':''}" data-is-token="${esc(sc.token)}">${sc.label}</button>`;
             }).join('')}
           </div>
           <div class="vc-list">${_renderListBody({ filtered, curated, nonExec, experimental, favContracts, recentContracts, clauses, ctx: searchCtx, split }, selectedContract)}</div>
@@ -4283,7 +4283,7 @@
               // Stage 3: live tracker badge (contracts_indexer.mjs, best-effort — see Stage 1 addendum).
               const live = _stateFor(inst.instanceId, inst.txid);
               const liveCell = live
-                ? `<div class="vc-position-state"><span class="vc-position-dot ${live.active ? 'active' : 'spent'}"></span>step ${live.hops||0} · ${esc(live.lastMethod||'—')} · ${_timeAgo(live.lastTs || Math.floor((live.checkedAt||Date.now())/1000))}${live.stale ? ` <span class="vc-position-stale" title="Best-guess head may already be spent by something not yet indexed">⚠</span>` : ''}</div>`
+                ? `<div class="vc-position-state"><span class="vc-position-dot ${live.active ? 'active' : 'spent'}"></span>step ${esc(live.hops||0)} · ${esc(live.lastMethod||'—')} · ${_timeAgo(live.lastTs || Math.floor((live.checkedAt||Date.now())/1000))}${live.stale ? ` <span class="vc-position-stale" title="Best-guess head may already be spent by something not yet indexed">⚠</span>` : ''}</div>`
                 : '<span style="color:var(--c-text3);font-size:9px">—</span>';
               return `<tr>
                 <td data-th="Contract"><span style="font-size:12px;margin-right:4px">${meta?.icon || '⛓'}</span>${esc(inst.contract)}${_agentBadge(inst.txid)}</td>
@@ -4349,7 +4349,7 @@
                   <div style="font-size:11px;font-weight:600;color:var(--c-text)">${esc(n.contractName)}</div>
                   <div style="font-size:9px;color:var(--c-text3)">${esc(n.boardTitle)} → ${esc(n.nodeTitle)}</div>
                 </div>
-                ${n.txid ? `<div style="font-size:9px;color:#58a6ff;font-family:monospace">${n.txid.slice(0,10)}…</div>` : ''}
+                ${n.txid ? `<div style="font-size:9px;color:#58a6ff;font-family:monospace">${esc(n.txid.slice(0,10))}…</div>` : ''}
                 ${!adapters[n.contractName] ? `<button class="vc-btn sm" data-load-for="${esc(n.contractName)}" style="font-size:9px;padding:2px 6px">⬇ Load</button>` : '<span style="font-size:9px;color:#22c55e">✓</span>'}
               </div>
             </div>`).join('')}
@@ -4366,7 +4366,7 @@
                 <strong style="font-size:11px">${esc(inst.contract)}</strong>
                 <span class="vc-status ${inst.active?'ok':'warn'}">${inst.active?'active':'spent'}</span>
               </div>
-              <div class="vc-instance-txid" data-txid="${esc(inst.txid)}">${inst.txid?.slice(0,16)}…</div>
+              <div class="vc-instance-txid" data-txid="${esc(inst.txid)}">${esc(inst.txid?.slice(0,16))}…</div>
               <div style="display:flex;gap:5px;margin-top:5px;flex-wrap:wrap">
                 <button class="vc-btn sm" data-call-known="${esc(inst.contract)}|${esc(inst.txid)}">🧪 ${inst.active ? 'Open → call a method' : 'Inspect in sandbox'}</button>
                 ${_eLinkBtn(inst.txid)}
@@ -4528,8 +4528,8 @@
     const sec = (title, body) => `<div class="vc-section" style="margin-top:14px"><div class="vc-section-title">${esc(title)}</div>${body}</div>`;
     const inst = s.instances.map(i => `<tr>
         <td style="padding:4px 8px 4px 0;border-bottom:1px solid var(--c-border);vertical-align:top"><b>${esc(i.label)}</b><div style="color:var(--c-text3)">${esc(i.note)}</div></td>
-        <td style="padding:4px 8px 4px 0;border-bottom:1px solid var(--c-border);vertical-align:top;white-space:nowrap"><a href="https://whatsonchain.com/tx/${esc(i.txid)}" target="_blank" rel="noopener" class="vc-instance-txid" style="display:inline" title="${esc(i.txid)}:${i.vout}">${esc(_ZK_SHORT(i.txid))}:${i.vout} ↗</a></td>
-        <td style="padding:4px 0;border-bottom:1px solid var(--c-border);vertical-align:top" data-zk-follow="${esc(i.txid)}:${i.vout}" data-zk-mode="${esc(i.follow)}" data-zk-unit="${esc(i.unit || '')}"><span style="color:var(--c-text3)">checking…</span></td>
+        <td style="padding:4px 8px 4px 0;border-bottom:1px solid var(--c-border);vertical-align:top;white-space:nowrap"><a href="https://whatsonchain.com/tx/${esc(i.txid)}" target="_blank" rel="noopener" class="vc-instance-txid" style="display:inline" title="${esc(i.txid)}:${esc(i.vout)}">${esc(_ZK_SHORT(i.txid))}:${esc(i.vout)} ↗</a></td>
+        <td style="padding:4px 0;border-bottom:1px solid var(--c-border);vertical-align:top" data-zk-follow="${esc(i.txid)}:${esc(i.vout)}" data-zk-mode="${esc(i.follow)}" data-zk-unit="${esc(i.unit || '')}"><span style="color:var(--c-text3)">checking…</span></td>
       </tr>`).join('');
     return `
       ${sec('Technical description', s.blurb.map(p => `<p style="font-size:12px;line-height:1.6;color:var(--c-text2);margin:0 0 8px">${esc(p)}</p>`).join('')
@@ -5165,9 +5165,9 @@
           <div class="vc-instance-card">
             <div style="display:flex;align-items:center;gap:6px">
               <span class="vc-status ${inst.active?'ok':'warn'}">${inst.active?'● active':'○ spent'}</span>
-              <span style="font-size:11px;color:var(--c-text2)">${inst.sats||1} sat · step ${inst.step||0}</span>
+              <span style="font-size:11px;color:var(--c-text2)">${inst.sats||1} sat · step ${esc(inst.step||0)}</span>
             </div>
-            <div class="vc-instance-txid" data-txid="${esc(inst.txid)}">${inst.txid?.slice(0,20)}…</div>
+            <div class="vc-instance-txid" data-txid="${esc(inst.txid)}">${esc(inst.txid?.slice(0,20))}…</div>
             ${(() => {
               const health = S._instanceHealth?.[inst.txid];
               if (!health) {
@@ -6506,7 +6506,7 @@
             <select class="vc-inp" id="pm-candidate-sel">
               ${candidates.map((c, i) => {
                 const nm = hexToUtf8(String(c?.name || '').replace(/^0x/i, '')) || `candidate_${i}`;
-                return `<option value="${esc(String(c?.name || '').replace(/^0x/i, ''))}">${esc(nm)} — ${c?.votesReceived || 0} votes</option>`;
+                return `<option value="${esc(String(c?.name || '').replace(/^0x/i, ''))}">${esc(nm)} — ${esc(c?.votesReceived || 0)} votes</option>`;
               }).join('')}
             </select>` : `
             <input class="vc-inp" id="pm-${esc(p.name)}" data-pm-name="${esc(p.name)}" data-pm-type="bytes" placeholder="candidate name (UTF-8 encoded on submit)" value="">`}
@@ -7719,7 +7719,7 @@
     const r = V.result;
     const resHtml = !r ? '' : r.ok === true ? `
         <div class="vc-status ok" style="margin-top:8px"><b>✓ Spend.validate PASSED</b> — this unlock really opens a made-up instance of your contract (an offline check, not a mainnet claim).
-        ${r.stats ? `<div style="font-size:10px;margin-top:4px">lock ${r.stats.lockingBytes}B · tx ${r.stats.txBytes}B · ${r.stats.sigOps} sigOps${(r.stats.warnings || []).map(w => `<br>⚠ ${esc(w)}`).join('')}</div>` : ''}</div>`
+        ${r.stats ? `<div style="font-size:10px;margin-top:4px">lock ${esc(r.stats.lockingBytes)}B · tx ${esc(r.stats.txBytes)}B · ${esc(r.stats.sigOps)} sigOps${(r.stats.warnings || []).map(w => `<br>⚠ ${esc(w)}`).join('')}</div>` : ''}</div>`
       : r.ok === false ? `
         <div class="vc-status warn" style="margin-top:8px"><b>✗ FAILED at ${esc(r.stage || '?')}:</b> ${esc(r.error || '')}</div>`
       : `
@@ -8655,7 +8655,7 @@
       </div>
       <div class="vc-flow" style="margin-top:4px">
         <label class="vc-fld">Name of this method ${inp(`data-dslm-name="${D.mIdx}"`, cur.name, 'unlock')}</label>
-        ${D.methods.length > 1 ? `<button class="vc-btn sm" data-dslm-del="${D.mIdx}">🗑 Remove this method</button>` : ''}
+        ${D.methods.length > 1 ? `<button class="vc-btn sm" data-dslm-del="${esc(D.mIdx)}">🗑 Remove this method</button>` : ''}
       </div>`;
 
     const ctorRows = (D.ctor || []).map((f, i) => `
@@ -8697,20 +8697,20 @@
         let control;
         if (f.kind === 'stackName') {
           const known = Array.isArray(names) && names.includes(val);
-          control = `<select class="vc-btn sm" data-dslb-inp="${i}:${f.k}">
+          control = `<select class="vc-btn sm" data-dslb-inp="${i}:${esc(f.k)}">
             ${f.opt ? `<option value="" ${!val ? 'selected' : ''}>—</option>` : ''}
             ${!f.opt && val && !known ? `<option value="${esc(val)}" selected>${esc(val)} (not on the stack)</option>` : ''}
             ${(names || []).map(n => `<option value="${esc(n)}" ${n === val ? 'selected' : ''}>${esc(n)}</option>`).join('')}
           </select>`;
         } else if (f.kind === 'op') {
-          control = `<select class="vc-btn sm" data-dslb-inp="${i}:${f.k}">${opOptions(val)}</select>`;
+          control = `<select class="vc-btn sm" data-dslb-inp="${i}:${esc(f.k)}">${opOptions(val)}</select>`;
         } else if (f.kind === 'choice') {
           const c = val || f.opts[0][0];
-          control = `<select class="vc-btn sm" data-dslb-inp="${i}:${f.k}">${f.opts.map(([v, l]) => `<option value="${esc(v)}" ${v === c ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>`;
+          control = `<select class="vc-btn sm" data-dslb-inp="${i}:${esc(f.k)}">${f.opts.map(([v, l]) => `<option value="${esc(v)}" ${v === c ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>`;
         } else if (f.kind === 'preimageField') {
-          control = `<select class="vc-btn sm" data-dslb-inp="${i}:${f.k}">${!val ? '<option value="" selected>—</option>' : ''}${Object.keys(lib.PREIMAGE_FIELDS || {}).map(n => `<option value="${n}" ${n === val ? 'selected' : ''}>${n}</option>`).join('')}</select>`;
+          control = `<select class="vc-btn sm" data-dslb-inp="${i}:${esc(f.k)}">${!val ? '<option value="" selected>—</option>' : ''}${Object.keys(lib.PREIMAGE_FIELDS || {}).map(n => `<option value="${n}" ${n === val ? 'selected' : ''}>${n}</option>`).join('')}</select>`;
         } else if (f.kind === 'stateField') {
-          control = `<select class="vc-btn sm" data-dslb-inp="${i}:${f.k}">${!val ? '<option value="" selected>—</option>' : ''}${(D.stateSchema || []).map(sf => `<option value="${esc(sf.name)}" ${sf.name === val ? 'selected' : ''}>${esc(sf.name)}</option>`).join('')}</select>`;
+          control = `<select class="vc-btn sm" data-dslb-inp="${i}:${esc(f.k)}">${!val ? '<option value="" selected>—</option>' : ''}${(D.stateSchema || []).map(sf => `<option value="${esc(sf.name)}" ${sf.name === val ? 'selected' : ''}>${esc(sf.name)}</option>`).join('')}</select>`;
         } else {
           control = inp(`data-dslb-inp="${i}:${f.k}"`, val);
         }
@@ -8865,7 +8865,7 @@
           <div>
             <div class="vc-detail-title">${esc(inspected.contract)}</div>
             <div class="vc-detail-cat">
-              ${inspected.sizeBytes}B · ${inspected.stateProps.length} state props · ${inspected.methodNames.length} methods
+              ${esc(inspected.sizeBytes)}B · ${inspected.stateProps.length} state props · ${inspected.methodNames.length} methods
               · <span class="vc-pill" title="artifact hash">${esc(inspected.hash)}</span>
               ${inspected.hasPlaceholders ? '<span class="vc-pill warn" title="values are filled in when the contract is created">has constructor args</span>' : '<span class="vc-pill ok">no constructor args</span>'}
               ${inspected.requiresProofs ? '<span class="vc-pill warn">may require proofs</span>' : ''}
@@ -8912,7 +8912,7 @@
           <div class="vc-action-bar" style="flex-wrap:wrap">
             ${!built
               ? '<button class="vc-btn pri" id="vc-import-build-btn">⚙ Generate adapter</button><span class="vc-hint">builds this contract\'s encoder/decoder in your browser and adds it to My contracts</span>'
-              : `<span class="vc-pill ok">Adapter ready (${built.sizeKB} KB)</span><span class="vc-hint">saved in My contracts as a draft</span>`}
+              : `<span class="vc-pill ok">Adapter ready (${esc(built.sizeKB)} KB)</span><span class="vc-hint">saved in My contracts as a draft</span>`}
             <button class="vc-btn sm" id="vc-import-reset-btn">↺ Load another</button>
           </div>
         </div>
@@ -9996,9 +9996,9 @@
       <div class="vc-section" style="margin-top:8px;background:rgba(167,139,250,.06);border:1px solid rgba(167,139,250,.2);border-radius:8px;padding:8px">
         <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
           <span class="vc-pill ${ctx.spent === false ? 'ok' : (ctx.spent === true ? 'warn' : '')}">${ctx.spent === false ? '● active (unspent)' : ctx.spent === true ? '○ spent' : '? spend status unknown'}</span>
-          <span style="font-size:9px;color:var(--c-text3)">${ctx.satoshis} sat at vout 0</span>
+          <span style="font-size:9px;color:var(--c-text3)">${esc(ctx.satoshis)} sat at vout 0</span>
           ${ctx.minedTs
-            ? `<span style="font-size:9px;color:var(--c-text3)" title="Mined ${esc(_fmtDateTime(ctx.minedTs))}${ctx.blockHeight ? ` · block ${ctx.blockHeight}` : ''}">🕐 ${esc(_fmtDateTime(ctx.minedTs))}${ctx.blockHeight ? ` · #${ctx.blockHeight}` : ''}</span>`
+            ? `<span style="font-size:9px;color:var(--c-text3)" title="Mined ${esc(_fmtDateTime(ctx.minedTs))}${ctx.blockHeight ? ` · block ${esc(ctx.blockHeight)}` : ''}">🕐 ${esc(_fmtDateTime(ctx.minedTs))}${ctx.blockHeight ? ` · #${esc(ctx.blockHeight)}` : ''}</span>`
             : '<span style="font-size:9px;color:var(--c-text3)" title="Not in a block yet — no mined timestamp exists to show">🕐 unconfirmed</span>'}
         </div>
         <div style="font-family:ui-monospace,monospace;font-size:10px;word-break:break-all;margin:6px 0;display:flex;gap:6px;align-items:center">
@@ -10043,7 +10043,7 @@
                 style="display:flex;gap:8px;align-items:center;padding:3px 5px;border-radius:4px;cursor:pointer;font-size:10px;${h.txid === ctx.txid ? 'background:rgba(167,139,250,.18)' : ''}">
                 <span style="font-family:ui-monospace,monospace;color:var(--c-text3)">${esc(h.txid.slice(0, 8))}…${esc(h.txid.slice(-6))}</span>
                 <span style="font-family:ui-monospace,monospace;color:var(--c-text2);flex:1;word-break:break-all">${esc(JSON.stringify(h.state).slice(0, 90))}</span>
-                <span style="color:var(--c-text3);white-space:nowrap">${h.satoshis} sat</span>
+                <span style="color:var(--c-text3);white-space:nowrap">${esc(h.satoshis)} sat</span>
               </div>
             `).join('')}
           </div>
@@ -10073,7 +10073,7 @@
       const prevTs = i > 0 ? T.steps[i - 1].minedTs : null;
       const gap = (s.minedTs && prevTs && s.minedTs > prevTs) ? _fmtDuration(s.minedTs - prevTs) : '';
       const timeBit = s.minedTs
-        ? `<span style="color:var(--c-text3)" title="Mined ${esc(_fmtDateTime(s.minedTs))}${s.blockHeight ? ` · block ${s.blockHeight}` : ''}${gap ? ` · ${gap} after the previous state` : ''}">🕐 ${esc(_fmtDateTime(s.minedTs))}${gap ? ` <span style="opacity:.7">+${esc(gap)}</span>` : ''}</span>`
+        ? `<span style="color:var(--c-text3)" title="Mined ${esc(_fmtDateTime(s.minedTs))}${s.blockHeight ? ` · block ${esc(s.blockHeight)}` : ''}${gap ? ` · ${gap} after the previous state` : ''}">🕐 ${esc(_fmtDateTime(s.minedTs))}${gap ? ` <span style="opacity:.7">+${esc(gap)}</span>` : ''}</span>`
         : '<span style="color:var(--c-text3)" title="Not in a block yet">🕐 unconfirmed</span>';
       const isCur = s.txid === ctx?.txid;
       const marker = i === 0 ? '🌱' : (i === T.steps.length - 1 && s.spent === false ? '●' : '↓');
@@ -10116,7 +10116,7 @@
               <span style="color:var(--c-text3)">${esc(label)}</span>
               <span style="font-family:ui-monospace,monospace;color:var(--c-text2)">${esc(s.txid.slice(0, 10))}…${esc(s.txid.slice(-6))}</span>
               ${timeBit}
-              ${s.satoshis != null ? `<span style="color:var(--c-text3)">${s.satoshis} sat</span>` : ''}
+              ${s.satoshis != null ? `<span style="color:var(--c-text3)">${esc(s.satoshis)} sat</span>` : ''}
               ${methodBits.join('')}
             </div>
             ${diffHtml}
@@ -10895,7 +10895,7 @@
     }
     return `
       <div class="vc-section" style="margin-top:8px;background:rgba(63,185,80,.06);border:1px solid rgba(63,185,80,.25);border-radius:8px;padding:8px">
-        <div style="font-size:11px;font-weight:700;color:var(--c-green);margin-bottom:4px">💱 Swap — pool ${esc((P.tokenId || '?').slice(0, 22))} · ${P.reserveBsv} sat / ${P.reserveToken} tok</div>
+        <div style="font-size:11px;font-weight:700;color:var(--c-green);margin-bottom:4px">💱 Swap — pool ${esc((P.tokenId || '?').slice(0, 22))} · ${esc(P.reserveBsv)} sat / ${esc(P.reserveToken)} tok</div>
         <div style="display:flex;gap:5px;margin-bottom:6px">
           ${dirBtn('buy', 'BSV → token')}
           ${dirBtn('sell', 'token → BSV')}
@@ -11303,7 +11303,7 @@
           <div class="vc-row" data-mine-i="${i}" style="display:flex;align-items:center;gap:6px;padding:4px 6px;border:1px solid var(--c-border);border-radius:5px;margin-top:4px;cursor:pointer;font-size:11px">
             <span>${it.icon}</span>
             <span style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(it.label)}</span>
-            <span style="font-family:monospace;font-size:9px;color:var(--c-text3)">${it.instanceTxid.slice(0, 10)}…</span>
+            <span style="font-family:monospace;font-size:9px;color:var(--c-text3)">${esc(it.instanceTxid.slice(0, 10))}…</span>
           </div>`).join('');
         res.querySelectorAll('[data-mine-i]').forEach(rowEl => {
           rowEl.addEventListener('click', () => {
@@ -12098,7 +12098,7 @@
             </div>
             <div style="font-size:11px;color:var(--c-text2);margin-top:4px">
               ${(it.recipe.methods || []).length} method(s): <span style="font-family:ui-monospace,monospace">${esc((it.recipe.methods || []).slice(0, 6).join(', '))}${(it.recipe.methods||[]).length>6?'…':''}</span>
-              · ${(it.recipe.stateProps || []).length} state prop(s) · ${it.recipe.chunks || 1} chunk(s)${it.recipe.gzip ? ' (gzip)' : ''}
+              · ${(it.recipe.stateProps || []).length} state prop(s) · ${esc(it.recipe.chunks || 1)} chunk(s)${it.recipe.gzip ? ' (gzip)' : ''}
             </div>
             <div style="font-size:10px;color:var(--c-text3);margin-top:3px;font-family:ui-monospace,monospace">
               author: ${_identityChipHtml(it.author) || esc(it.author || '?')}${_isValidBsvAddr(it.author) && !_identityFor(it.author) ? ` <button class="vc-btn xs" data-save-contact="${esc(it.author)}" data-contact-note="SC|R template author (${esc(it.contract)})" title="Save author to Contacts">➕</button>` : ''} · ${it.ts ? new Date(it.ts * 1000).toLocaleString() : ''} ·
@@ -12421,8 +12421,8 @@
       progressHtml = `
         <div class="vc-progress-bar"><div class="vc-progress-fill" style="width:${pct}%"></div></div>
         <div style="font-size:11px;color:var(--c-text3)">${doneSteps}/${totalSteps} on-chain step(s) confirmed via Outbox${P.status==='done' ? ' — ✅ done' : '…'}</div>
-        ${P.chunks.map(c => `<div style="font-size:10px;font-family:ui-monospace,monospace;color:var(--c-text3);margin-top:2px">CD chunk ${c.index}/${c.total}: ${c.txid ? `<span style="color:#22c55e">${c.txid.slice(0,16)}…</span>` : '⏳ pending'}</div>`).join('')}
-        <div style="font-size:10px;font-family:ui-monospace,monospace;color:var(--c-text3);margin-top:2px">SC|R recipe index: ${P.recipeTxid ? `<span style="color:#22c55e">${P.recipeTxid.slice(0,16)}…</span>` : (P.status ? '⏳ pending' : '—')}</div>
+        ${P.chunks.map(c => `<div style="font-size:10px;font-family:ui-monospace,monospace;color:var(--c-text3);margin-top:2px">CD chunk ${c.index}/${c.total}: ${c.txid ? `<span style="color:#22c55e">${esc(c.txid.slice(0,16))}…</span>` : '⏳ pending'}</div>`).join('')}
+        <div style="font-size:10px;font-family:ui-monospace,monospace;color:var(--c-text3);margin-top:2px">SC|R recipe index: ${P.recipeTxid ? `<span style="color:#22c55e">${esc(P.recipeTxid.slice(0,16))}…</span>` : (P.status ? '⏳ pending' : '—')}</div>
       `;
     }
 
@@ -12759,7 +12759,7 @@
         <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
           <button class="vc-btn pri" id="vc-analyze-run" ${S.analyzeRunning ? 'disabled' : ''}>${S.analyzeRunning ? '⟳ Analyzing…' : '🔍 Analyze'}</button>
           <button class="vc-btn sm" id="vc-analyze-clear" ${S.analyzeRunning ? 'disabled' : ''}>Clear</button>
-          ${S.analyzeProgress.total ? `<span style="font-size:11px;color:var(--c-text3)">${S.analyzeProgress.done}/${S.analyzeProgress.total}</span>` : ''}
+          ${S.analyzeProgress.total ? `<span style="font-size:11px;color:var(--c-text3)">${esc(S.analyzeProgress.done)}/${S.analyzeProgress.total}</span>` : ''}
         </div>
         ${S.analyzeRunning ? `<div class="vc-progress-bar"><div class="vc-progress-fill" style="width:${pct}%"></div></div>` : ''}
       </div>
@@ -12799,7 +12799,7 @@
         <div class="hdr">
           <span class="vc-pill ${pillClass}">${esc(cls)}</span>
           <span class="txid">${esc(r.txid)}</span>
-          ${r.outCount != null ? `<span style="font-size:10px;color:var(--c-text3);margin-left:auto">${r.outCount} output(s)${r.satoshis != null ? ` · ${r.satoshis} sat` : ''}</span>` : ''}
+          ${r.outCount != null ? `<span style="font-size:10px;color:var(--c-text3);margin-left:auto">${esc(r.outCount)} output(s)${r.satoshis != null ? ` · ${esc(r.satoshis)} sat` : ''}</span>` : ''}
         </div>
         ${r.opReturnRecord ? `<div style="font-size:10px;font-family:ui-monospace,monospace;color:var(--c-text3);word-break:break-all;margin-bottom:3px">OP_RETURN: ${esc(r.opReturnRecord.slice(0, 180))}${r.opReturnRecord.length > 180 ? '…' : ''}</div>` : ''}
         ${stateStr ? `<div style="font-size:10px;color:var(--c-text2);word-break:break-all">Decoded state: ${esc(stateStr.slice(0, 240))}${stateStr.length > 240 ? '…' : ''}</div>` : ''}
@@ -13457,16 +13457,16 @@
     const parts = [];
     if (tech.segmentation) {
       const seg = tech.segmentation;
-      parts.push(`<div><b>📐 Code/Props segmentation</b> — scrypt-ts v2 stateful layout <code>[code][props/state][stateLen:4B LE][version:1B]</code>: total ${seg.totalBytes}B = <b>code ≈${seg.codeBytes}B</b> (immutable template/logic — identical across every instance of this contract) + <b>props/state ≈${seg.propsBytes}B</b> (per-instance constructor args + mutable @prop(true) fields). stateLen=${seg.stateLen}, version=${seg.version}${seg.version !== 0 ? ' <span style="color:#f59e0b">⚠ unusual, expected 0</span>' : ''}${seg.hasSeparator ? ', OP_RETURN separator before state ✓' : ''}${seg.genesisFlag != null ? `, leading state byte → <code>isGenesis=${seg.genesisFlag}</code>` : ''}.</div>`);
+      parts.push(`<div><b>📐 Code/Props segmentation</b> — scrypt-ts v2 stateful layout <code>[code][props/state][stateLen:4B LE][version:1B]</code>: total ${esc(seg.totalBytes)}B = <b>code ≈${esc(seg.codeBytes)}B</b> (immutable template/logic — identical across every instance of this contract) + <b>props/state ≈${esc(seg.propsBytes)}B</b> (per-instance constructor args + mutable @prop(true) fields). stateLen=${esc(seg.stateLen)}, version=${esc(seg.version)}${seg.version !== 0 ? ' <span style="color:#f59e0b">⚠ unusual, expected 0</span>' : ''}${seg.hasSeparator ? ', OP_RETURN separator before state ✓' : ''}${seg.genesisFlag != null ? `, leading state byte → <code>isGenesis=${esc(seg.genesisFlag)}</code>` : ''}.</div>`);
     } else if (tech.segmentationAttempted) {
       parts.push(`<div style="color:var(--c-text3)">📐 No scrypt-ts v2 state trailer detected (trailing 5 bytes don't decode to a plausible stateLen+version) — likely not a stateful sCrypt v2 contract, or it uses sCrypt v1 / raw scryptlib state encoding instead.</div>`);
     }
     if (tech.parentDiff) {
       const d = tech.parentDiff;
-      parts.push(`<div style="margin-top:5px"><b>🔗 Diff vs parent UTXO</b> (this TX's input #0 ← <span style="font-family:ui-monospace,monospace;color:#58a6ff">${esc(d.parentTxid.slice(0, 16))}…</span> vout ${d.parentVout}): common prefix ≈${d.prefixBytes}B, common suffix ≈${d.suffixBytes}B, changed middle region ${d.changedPrev}B → ${d.changedNext}B. ${d.looksLikeStateMutation ? 'Large shared prefix/suffix around a small changed middle → consistent with a <b>state mutation</b> (template/code untouched, only mutable @prop fields rewritten — exactly the byte-diff to run when chasing an EVAL_FALSE_IN_STACK, per the sCrypt soul guide PART 11).' : 'Low byte-overlap with the parent output — probably not a same-template state transition (different contract, fresh instance, or non-stateful spend).'}</div>`);
+      parts.push(`<div style="margin-top:5px"><b>🔗 Diff vs parent UTXO</b> (this TX's input #0 ← <span style="font-family:ui-monospace,monospace;color:#58a6ff">${esc(d.parentTxid.slice(0, 16))}…</span> vout ${esc(d.parentVout)}): common prefix ≈${esc(d.prefixBytes)}B, common suffix ≈${esc(d.suffixBytes)}B, changed middle region ${esc(d.changedPrev)}B → ${esc(d.changedNext)}B. ${d.looksLikeStateMutation ? 'Large shared prefix/suffix around a small changed middle → consistent with a <b>state mutation</b> (template/code untouched, only mutable @prop fields rewritten — exactly the byte-diff to run when chasing an EVAL_FALSE_IN_STACK, per the sCrypt soul guide PART 11).' : 'Low byte-overlap with the parent output — probably not a same-template state transition (different contract, fresh instance, or non-stateful spend).'}</div>`);
     }
     if (tech.outputDisasmHead?.length) {
-      parts.push(`<details style="margin-top:5px"><summary style="cursor:pointer;color:var(--c-text2)">🔬 Locking script disassembly — ${tech.outputChunks} opcode(s)/push(es)${tech.outputTruncated ? ' (showing head + tail)' : ''} · click to expand</summary><div style="margin-top:4px;line-height:2">${_renderChunkList(tech.outputDisasmHead)}${tech.outputDisasmTail?.length ? `<div style="color:var(--c-text3);margin:2px 0">⋯ ${tech.outputChunks - tech.outputDisasmHead.length - tech.outputDisasmTail.length} more opcode(s)/push(es) ⋯</div>${_renderChunkList(tech.outputDisasmTail)}` : ''}</div></details>`);
+      parts.push(`<details style="margin-top:5px"><summary style="cursor:pointer;color:var(--c-text2)">🔬 Locking script disassembly — ${esc(tech.outputChunks)} opcode(s)/push(es)${tech.outputTruncated ? ' (showing head + tail)' : ''} · click to expand</summary><div style="margin-top:4px;line-height:2">${_renderChunkList(tech.outputDisasmHead)}${tech.outputDisasmTail?.length ? `<div style="color:var(--c-text3);margin:2px 0">⋯ ${tech.outputChunks - tech.outputDisasmHead.length - tech.outputDisasmTail.length} more opcode(s)/push(es) ⋯</div>${_renderChunkList(tech.outputDisasmTail)}` : ''}</div></details>`);
     }
     if (tech.unlockChunks?.length) {
       parts.push(`<details style="margin-top:5px"><summary style="cursor:pointer;color:var(--c-text2)">🔓 ${esc(tech.unlockNote)} · click to expand</summary><div style="margin-top:4px;line-height:2">${_renderChunkList(tech.unlockChunks)}</div><div style="margin-top:3px;color:var(--c-text3)">Hover an item for a type guess (signature / pubkey / hash / preimage / opcode). Reading these stack items bottom→top is exactly how an unfamiliar ABI's param order gets reverse-engineered from a live spend — see sCrypt soul guide PART 11 (TamagotchiZK case study).</div></details>`);
@@ -14035,7 +14035,7 @@
     const kind = S.mintMediaKind || 'image';
     const nf = S.mintNftFile;
     const tabs = MINT_MEDIA_KINDS.map(mk => `
-      <button type="button" data-mint-media-kind="${mk.id}" class="vc-btn${mk.id === kind ? ' primary' : ''}" style="font-size:10px;padding:4px 8px">${mk.label}</button>
+      <button type="button" data-mint-media-kind="${esc(mk.id)}" class="vc-btn${mk.id === kind ? ' primary' : ''}" style="font-size:10px;padding:4px 8px">${mk.label}</button>
     `).join('');
     let body = '';
     if (kind === 'image' || kind === 'file') {
@@ -14519,7 +14519,7 @@
     if (!(amt > 0)) throw new Error('Total supply must be a positive integer.');
     if (dryRun) {
       const wc = walletContext();
-      S.mintDryRunText = `Standard BSV-20 deploy+mint ✓\n{"p":"bsv-20","op":"deploy+mint","sym":"${sym}","amt":"${amt}"${dec!=='0'?`,"dec":"${dec}"`:''}}\n→ 1-sat ordinal to ${wc.addr.slice(0,16)}… (id = <txid>_0)`;
+      S.mintDryRunText = `Standard BSV-20 deploy+mint ✓\n{"p":"bsv-20","op":"deploy+mint","sym":"${sym}","amt":"${amt}"${dec!=='0'?`,"dec":"${dec}"`:''}}\n→ 1-sat ordinal to ${esc(wc.addr.slice(0,16))}… (id = <txid>_0)`;
       S.mintStatus = 'idle';
       return;
     }
@@ -14559,7 +14559,7 @@
     const wc = walletContext();
     if (dryRun) {
       S.mintDryRunText = `Ordinal NFT inscribe ✓\n${nf.contentType} · ${(bytes / 1024).toFixed(1)}KB${bytes > 60 * 1024 ? ' ⚠ over the 60KB soft limit — some miners may reject' : ''}`
-        + `\n→ [0] 1-sat inscription → ${wc.addr.slice(0, 16)}… (id = <txid>_0)`
+        + `\n→ [0] 1-sat inscription → ${esc(wc.addr.slice(0, 16))}… (id = <txid>_0)`
         + `\n→ ORD|MINT|${name}${colId ? '|' + colId : ''} · #MINT${colId ? ` · ordAnchor(col:${colId})` : ''} · change`
         + (creatingCollection ? `\n+ separate TX: ORD|COL|1|${colId}|… (create collection "${String(S.mintColForm?.name || '').trim()}")` : '');
       S.mintStatus = 'idle';
@@ -15580,7 +15580,7 @@
           <div style="flex:1;min-width:0">
             <div style="font-size:12px;font-weight:600">${esc((p.tokenId || 'unknown token').slice(0, 22))}${p.tokenId && p.tokenId.length > 22 ? '…' : ''}
               <span style="font-size:8px;color:${p.live ? 'var(--c-green)' : 'var(--c-text3)'};border:1px solid ${p.live ? 'var(--c-green)' : 'var(--c-border2)'};border-radius:4px;padding:0 4px;margin-left:5px;vertical-align:middle">${p.live ? '● live' : '○ closed'}</span></div>
-            <div style="font-size:9px;color:var(--c-text3)">reserves ${p.reserveBsv} sat / ${p.reserveToken} tok · ${price ? price.toFixed(4) + ' sat/tok' : '—'} · fee ${(p.feeBps / 100).toFixed(2)}%</div>
+            <div style="font-size:9px;color:var(--c-text3)">reserves ${esc(p.reserveBsv)} sat / ${esc(p.reserveToken)} tok · ${price ? price.toFixed(4) + ' sat/tok' : '—'} · fee ${(p.feeBps / 100).toFixed(2)}%</div>
             <div style="font-size:9px;color:var(--c-text3);font-family:monospace;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(p.tipTxid)}</div>
           </div>
           <a href="https://whatsonchain.com/tx/${esc(p.tipTxid)}" target="_blank" rel="noopener" style="font-size:10px;color:var(--c-text3);text-decoration:none">↗</a>
@@ -15724,7 +15724,7 @@
     // `unverified` flag/badge below); say so instead of presenting the list
     // as complete and fully confirmed.
     const partialTag = S.marketPartialCount > 0
-      ? `<div style="font-size:9px;color:#f59e0b;margin-bottom:4px">⚠ ${S.marketPartialCount} listing${S.marketPartialCount === 1 ? '' : 's'} could not be fully verified this scan — check "unverified" items before buying.</div>`
+      ? `<div style="font-size:9px;color:#f59e0b;margin-bottom:4px">⚠ ${esc(S.marketPartialCount)} listing${S.marketPartialCount === 1 ? '' : 's'} could not be fully verified this scan — check "unverified" items before buying.</div>`
       : '';
     const myPkh = walletContext().pkh;
     return `<div style="font-size:10px;color:var(--c-text3);margin-bottom:6px">${S.marketItems.length} active listing${S.marketItems.length === 1 ? '' : 's'}${sourceTag}</div>`
@@ -17943,7 +17943,7 @@
       <div style="display:flex;align-items:center;gap:6px;margin-bottom:8px;font-size:10px">
         <span style="color:var(--c-text3)">▶ Final call runs from:</span>
         <select class="vc-identity-select" id="vc-cb-executor-sel" style="max-width:200px">
-          ${allAddrs.map(a => `<option value="${esc(a)}" ${executorAddr === a ? 'selected' : ''}>${a === CB.myAddr ? 'me (initiator)' : (CB.peers[a]?.pfName || a.slice(0, 10) + '…')}</option>`).join('')}
+          ${allAddrs.map(a => `<option value="${esc(a)}" ${executorAddr === a ? 'selected' : ''}>${a === CB.myAddr ? 'me (initiator)' : esc(CB.peers[a]?.pfName || a.slice(0, 10) + '…')}</option>`).join('')}
         </select>
       </div>` : '';
 
@@ -17976,7 +17976,7 @@
         ${CB.isInitiator && !isSecret && !frozen ? `
         <select class="vc-identity-select" data-cb-role="${esc(f.name)}" style="margin-top:3px">
           <option value="">— assign to (optional) —</option>
-          ${allAddrs.map(a => `<option value="${esc(a)}" ${roleAddr === a ? 'selected' : ''}>${a === CB.myAddr ? 'me' : (CB.peers[a]?.pfName || a.slice(0, 8) + '…')}</option>`).join('')}
+          ${allAddrs.map(a => `<option value="${esc(a)}" ${roleAddr === a ? 'selected' : ''}>${a === CB.myAddr ? 'me' : esc(CB.peers[a]?.pfName || a.slice(0, 8) + '…')}</option>`).join('')}
         </select>` : ''}
       </div>`;
     }).join('') : '<div style="font-size:11px;color:var(--c-text3)">This adapter exposes no editable fields for this mode.</div>';

@@ -546,14 +546,14 @@
   function viewLicenses(){
     const L=S.lic; const me=myAddr();
     if(!L){ loadLicenses(); return '<div class="dm-meta">Loading licenses…</div>'; }
-    const st=(l)=>l.status==='active'?'<span class="dm-badge dm-b-ok">active</span>':`<span class="dm-badge dm-b-warn">inactive · author owed ${l.debt} sat</span>`;
+    const st=(l)=>l.status==='active'?'<span class="dm-badge dm-b-ok">active</span>':`<span class="dm-badge dm-b-warn">inactive · author owed ${esc(l.debt)} sat</span>`;
     const dis=S.busy||!myWif()?'disabled':'';
     const mine=(L.mine||[]).map(l=>`<div class="dm-listrow"><div style="flex:1"><div>🎫 ${esc(licTitle(l))}</div>
-        <div class="dm-meta">${st(l)} ${l.lock.kind==='ordlock'?`· listed at ${l.lock.priceSats} sat`:''}${l.lease?` · leased until block ${l.lease.untilHeight}`:''} · <span class="dm-mono">${esc(l.origin.slice(0,10))}…</span></div></div>
-        <div class="dm-row">${l.status==='active'?`<button class="dm-btn dm-btn-pri dm-btn-sm" data-lic="open|${esc(l.origin)}" ${dis}>Open</button>`:`<button class="dm-btn dm-btn-pri dm-btn-sm" data-lic="activate|${esc(l.origin)}" ${dis}>Activate · ${l.debt} sat</button>`}
+        <div class="dm-meta">${st(l)} ${l.lock.kind==='ordlock'?`· listed at ${esc(l.lock.priceSats)} sat`:''}${l.lease?` · leased until block ${esc(l.lease.untilHeight)}`:''} · <span class="dm-mono">${esc(l.origin.slice(0,10))}…</span></div></div>
+        <div class="dm-row">${l.status==='active'?`<button class="dm-btn dm-btn-pri dm-btn-sm" data-lic="open|${esc(l.origin)}" ${dis}>Open</button>`:`<button class="dm-btn dm-btn-pri dm-btn-sm" data-lic="activate|${esc(l.origin)}" ${dis}>Activate · ${esc(l.debt)} sat</button>`}
         ${l.lock.kind==='ordlock'?`<button class="dm-btn dm-btn-sec dm-btn-sm" data-lic="cancel|${esc(l.origin)}" ${dis}>Unlist</button>`:`<button class="dm-btn dm-btn-sec dm-btn-sm" data-lic="list|${esc(l.origin)}" ${dis}>Sell</button><button class="dm-btn dm-btn-sec dm-btn-sm" data-lic="send|${esc(l.origin)}" ${dis}>Send</button>`}</div></div>`).join('');
     const market=(L.market||[]).filter(l=>!S.licFilter||l.productId===S.licFilter).map(l=>`<div class="dm-listrow"><div style="flex:1"><div>${esc(licTitle(l))}</div>
-        <div class="dm-meta">${l.priceSats} sat${l.royaltySats?` + ${l.royaltySats} sat to the author`:' · from the author'}${l.status!=='active'?' · ⚠ inactive (the buyer inherits nothing owed: a sale here pays the author)':''}</div></div>
+        <div class="dm-meta">${esc(l.priceSats)} sat${l.royaltySats?` + ${esc(l.royaltySats)} sat to the author`:' · from the author'}${l.status!=='active'?' · ⚠ inactive (the buyer inherits nothing owed: a sale here pays the author)':''}</div></div>
         <button class="dm-btn dm-btn-pri dm-btn-sm" data-lic="buy|${esc(l.origin)}" ${dis}>${S.busy==='lic'?'…':'Buy'}</button></div>`).join('');
     return `<div class="dm-row" style="justify-content:space-between"><div class="dm-h1">🎫 Licenses</div><button class="dm-btn dm-btn-sec dm-btn-sm" data-act="lic-reload">↻</button></div>
       <div class="dm-meta">A license is a numbered copy from the author's edition: whoever holds it gets every new version. It is a 1Sat ordinal — Yours and 1Sat markets show it; resales here pay the author in the same transaction.${myWif()?'':' <b>Connect the WIF wallet to buy or sell.</b>'}</div>
@@ -569,7 +569,7 @@
     const withAuthor=w.editions.reduce((s,e)=>s+(e.withAuthor||0),0), total=w.editions.reduce((s,e)=>s+e.supply,0);
     const authorAsk=w.market.filter(l=>l.primary), resale=w.market.filter(l=>!l.primary);
     return `<div class="dm-card2"><b>🎫 Licenses</b>
-      <div class="dm-meta">${w.editions.length?`${total} issued · from the author ${authorAsk.length?`${authorAsk[0].priceSats} sat (${authorAsk.length} left)`:'— sold out'} · resale ${resale.length?`from ${resale[0].priceSats} sat`:'— none listed'}`:'No edition yet.'} A license brings every future version; it can be resold.</div>
+      <div class="dm-meta">${w.editions.length?`${total} issued · from the author ${authorAsk.length?`${esc(authorAsk[0].priceSats)} sat (${authorAsk.length} left)`:'— sold out'} · resale ${resale.length?`from ${esc(resale[0].priceSats)} sat`:'— none listed'}`:'No edition yet.'} A license brings every future version; it can be resold.</div>
       <div class="dm-row" style="margin-top:6px">${w.market.length?`<button class="dm-btn dm-btn-pri dm-btn-sm" data-act="lic-of">See licenses</button>`:''}${mineToIssue?`<button class="dm-btn dm-btn-sec dm-btn-sm" data-act="lic-issue" ${S.busy?'disabled':''}>Issue licenses</button>`:''}</div></div>`;
   }
 
@@ -1146,7 +1146,7 @@
     return `<div class="dm-row" style="justify-content:space-between"><div class="dm-h1">🛰 Operator · ${esc(S.operator?.runnerId||'')}</div>
         <div class="dm-row"><button class="dm-btn dm-btn-sec dm-btn-sm" data-act="op-load">Refresh</button><button class="dm-btn dm-btn-sec dm-btn-sm" data-op="poll">Poll chain now</button></div></div>
       <div class="dm-meta" style="margin-bottom:8px">${esc(S.opStatus)}</div>
-      ${d?`<div class="dm-card2"><b>Health</b><div class="dm-meta">ARC ${esc(d.arc.state)} (${esc(d.arc.url)}) · UMS ${d.umsConnected?'connected':'down'} · limits ${esc(d.limits.unconfirmedCents)}¢ / ${esc(d.limits.degradedCents)}¢ degraded · orders ${esc(JSON.stringify(d.journal.byStatus))} · blocked ${d.journal.blocked}</div></div>
+      ${d?`<div class="dm-card2"><b>Health</b><div class="dm-meta">ARC ${esc(d.arc.state)} (${esc(d.arc.url)}) · UMS ${d.umsConnected?'connected':'down'} · limits ${esc(d.limits.unconfirmedCents)}¢ / ${esc(d.limits.degradedCents)}¢ degraded · orders ${esc(JSON.stringify(d.journal.byStatus))} · blocked ${esc(d.journal.blocked)}</div></div>
       <div class="dm-card2"><b>Payouts (custodial BRC-121 sales)</b>
         <div class="dm-meta">${d.payouts?.nothing?'Nothing due.':d.payouts?.error?esc(d.payouts.error):`${d.payouts.count} sale(s) · ${d.payouts.totalSats} sat · fee ~${d.payouts.fee} sat → ${(d.payouts.sellers||[]).map(s=>esc(trim(s.payAddr))+' '+s.net+' sat').join(', ')}`}</div>
         ${d.payouts&&!d.payouts.nothing&&!d.payouts.error?'<button class="dm-btn dm-btn-pri dm-btn-sm" data-op="payout" style="margin-top:6px">Pay out now</button>':''}</div>
@@ -1159,7 +1159,7 @@
       <div class="dm-card2"><b>Incidents — refused or revoked (${d.incidents.length})</b>${d.incidents.map(row).join('')||'<div class="dm-meta">none</div>'}</div>
       <div class="dm-card2"><b>Blocklist</b>${Object.entries(d.blocklist).map(([k,v])=>`<div class="dm-listrow"><div style="flex:1;min-width:0"><div class="dm-mono">${esc(k)}</div><div class="dm-meta">${esc(v.reason)}</div></div><button class="dm-btn dm-btn-sec dm-btn-sm" data-unblock="${esc(k)}">Unblock</button></div>`).join('')||'<div class="dm-meta">empty</div>'}</div>
       <div class="dm-card2"><b>Sellers</b><div class="dm-meta">Book stores: ${d.sellers.books.filter(x=>x.active).length} · Data Market shops: ${d.sellers.dataMarket.filter(x=>x.active).length}</div></div>
-      <div class="dm-card2"><b>Daily roots on chain</b>${Object.entries(d.roots).sort().reverse().slice(0,7).map(([day,r])=>`<div class="dm-meta">${esc(day)} · ${r.grantCount||0} deliveries · ${r.txid&&r.txid!=='none'?`<a target="_blank" rel="noopener" href="https://whatsonchain.com/tx/${esc(r.txid)}">tx ↗</a>`:'—'}</div>`).join('')||'<div class="dm-meta">none yet</div>'}</div>`:''}`;
+      <div class="dm-card2"><b>Daily roots on chain</b>${Object.entries(d.roots).sort().reverse().slice(0,7).map(([day,r])=>`<div class="dm-meta">${esc(day)} · ${esc(r.grantCount||0)} deliveries · ${r.txid&&r.txid!=='none'?`<a target="_blank" rel="noopener" href="https://whatsonchain.com/tx/${esc(r.txid)}">tx ↗</a>`:'—'}</div>`).join('')||'<div class="dm-meta">none yet</div>'}</div>`:''}`;
   }
 
   /* ── views ─────────────────────────────────────────────────────── */
@@ -1184,7 +1184,7 @@
       <div class="dm-card-top"><span class="dm-kind">${kindIcon(p.kind)} ${esc(p.kind)}</span>${p.status==='OOS'?'<span class="dm-badge dm-b-warn">paused</span>':''}</div>
       <div class="dm-card-title">${esc(p.title)}</div>
       <div class="dm-card-desc">${esc(p.desc||p.schema||'')}</div>
-      <div class="dm-card-row"><span class="dm-price">${esc(priceLabel(p))}</span>${p.rating?`<span class="dm-meta">★ ${p.rating.avg} (${p.rating.count})</span>`:''}</div>
+      <div class="dm-card-row"><span class="dm-price">${esc(priceLabel(p))}</span>${p.rating?`<span class="dm-meta">★ ${esc(p.rating.avg)} (${p.rating.count})</span>`:''}</div>
       <div class="dm-card-row dm-meta">${esc(p.shopName||trim(p.sellerAddr))}${verifiable?' · <span title="Content is committed by hash'+(p.kind==='dataset'?' and Merkle root':'')+'">✓ verifiable</span>':''}${workerOf(p)?' · ⚡ instant':''}</div>
     </div>`;
   }
@@ -1194,7 +1194,7 @@
     return `<div class="dm-toolbar">
         <input class="dm-input" id="dm-f-q" placeholder="Search titles, columns, shops…" value="${esc(f.q)}" style="flex:2">
         <select class="dm-input" id="dm-f-kind"><option value="">All kinds</option>${dm.KINDS.map(k=>`<option value="${k}" ${f.kind===k?'selected':''}>${kindIcon(k)} ${k}</option>`).join('')}</select>
-        <select class="dm-input" id="dm-f-cat"><option value="">All categories</option>${dm.CATEGORIES.map(c=>`<option value="${c.slug}" ${f.cat===c.slug?'selected':''}>${esc(c.label)}</option>`).join('')}</select>
+        <select class="dm-input" id="dm-f-cat"><option value="">All categories</option>${dm.CATEGORIES.map(c=>`<option value="${esc(c.slug)}" ${f.cat===c.slug?'selected':''}>${esc(c.label)}</option>`).join('')}</select>
         <input class="dm-input" id="dm-f-max" type="number" min="0" step="any" placeholder="max ¢" value="${esc(f.maxCents)}" style="width:80px">
         <select class="dm-input" id="dm-f-sort"><option value="new" ${f.sort==='new'?'selected':''}>Newest</option><option value="price" ${f.sort==='price'?'selected':''}>Cheapest</option><option value="rating" ${f.sort==='rating'?'selected':''}>Best rated</option></select>
         <button class="dm-btn dm-btn-sec" data-act="reload">↻</button>
@@ -1218,7 +1218,7 @@
         ${S.tryCall?`<div class="dm-meta" style="margin-top:6px">HTTP ${S.tryCall.status} · charged ${esc(S.tryCall.charged??'0')} sat${S.tryCall.receipt?` · receipt ${S.tryCall.receiptOk?'✓ signed by the worker':'✗ signature invalid'}`:''}</div><pre class="dm-pre">${esc(S.tryCall.body)}</pre>`:''}
         <div class="dm-meta">Agents: <span class="dm-mono">${esc(wurl)}/api/${esc(p.productId)}/…</span> answers 402 (x402 / BRC-121) per call, or signed calls draw on prepaid credit.</div></div>` : '';
     return `<div class="dm-modal"><div class="dm-modal-box dm-detail">
-      <div class="dm-row" style="justify-content:space-between"><span class="dm-kind">${kindIcon(p.kind)} ${esc(p.kind)} · v${p.version}</span><button class="dm-btn dm-btn-sec dm-btn-sm" data-act="close">✕</button></div>
+      <div class="dm-row" style="justify-content:space-between"><span class="dm-kind">${kindIcon(p.kind)} ${esc(p.kind)} · v${esc(p.version)}</span><button class="dm-btn dm-btn-sec dm-btn-sm" data-act="close">✕</button></div>
       <h2 class="dm-h2">${esc(p.title)}</h2>
       <div class="dm-meta">by ${esc(shop.name||p.shopName||trim(p.sellerAddr))}${shop.dnsName?` · ${esc(shop.dnsName)}.bit`:''}</div>
       <p class="dm-desc">${esc(p.desc||'')}</p>
@@ -1309,9 +1309,9 @@
     const dm=D();
     return `<div class="dm-card2">
       <div class="dm-row"><div class="dm-field" style="flex:1"><label>Kind</label><select class="dm-input" id="dm-np-kind"><option value="file">📄 File</option><option value="dataset">🧮 Dataset (CSV / JSON rows)</option><option value="api">🔌 API (paid per call)</option><option value="feed">📡 Feed (subscription, price per day)</option></select></div>
-        <div class="dm-field" style="flex:1"><label>Category</label><select class="dm-input" id="dm-np-cat">${dm.CATEGORIES.map(c=>`<option value="${c.slug}">${esc(c.label)}</option>`).join('')}</select></div></div>
-      <div class="dm-field"><label>Title</label><input class="dm-input" id="dm-np-title" maxlength="${dm.LIMITS.titleChars}"></div>
-      <div class="dm-field"><label>Description</label><textarea class="dm-input" id="dm-np-desc" maxlength="${dm.LIMITS.descChars}" rows="3"></textarea></div>
+        <div class="dm-field" style="flex:1"><label>Category</label><select class="dm-input" id="dm-np-cat">${dm.CATEGORIES.map(c=>`<option value="${esc(c.slug)}">${esc(c.label)}</option>`).join('')}</select></div></div>
+      <div class="dm-field"><label>Title</label><input class="dm-input" id="dm-np-title" maxlength="${esc(dm.LIMITS.titleChars)}"></div>
+      <div class="dm-field"><label>Description</label><textarea class="dm-input" id="dm-np-desc" maxlength="${esc(dm.LIMITS.descChars)}" rows="3"></textarea></div>
       <div class="dm-row"><div class="dm-field" style="flex:1"><label>Price</label><input class="dm-input" id="dm-np-price" type="number" min="0" step="any" placeholder="1"></div>
         <div class="dm-field"><label>Unit</label><select class="dm-input" id="dm-np-ccy"><option value="c">¢</option><option value="mc">m¢ (1/1000 ¢)</option><option value="usd">$</option><option value="sat">sat</option></select></div></div>
       <div class="dm-field"><label>File, or a CSV / JSON for a dataset</label><input type="file" id="dm-np-file"></div>
@@ -1337,7 +1337,7 @@
     const list=Object.values(S.catalog).sort((a,b)=>(b.ts||0)-(a.ts||0));
     return list.length?list.map(p=>`<div class="dm-listrow">
       <div style="flex:1;min-width:0"><div class="dm-card-title">${kindIcon(p.kind)} ${esc(p.title)} ${p.delisted?'<span class="dm-badge dm-b-warn">delisted</span>':p.inStock===false?'<span class="dm-badge dm-b-warn">paused</span>':''}</div>
-        <div class="dm-meta">${esc(priceLabel(p))} · v${p.version} · ${esc(p.productId)}</div></div>
+        <div class="dm-meta">${esc(priceLabel(p))} · v${esc(p.version)} · ${esc(p.productId)}</div></div>
       ${p.delisted?'':`${p.kind==='api'?`<button class="dm-btn dm-btn-sec dm-btn-sm" data-apicfg="${esc(p.productId)}">Configure on worker</button>`:''}<button class="dm-btn dm-btn-sec dm-btn-sm" data-price="${esc(p.productId)}">Price</button><button class="dm-btn dm-btn-sec dm-btn-sm" data-promo="${esc(p.productId)}">Promo</button>${p.kind==='feed'?`<button class="dm-btn dm-btn-sec dm-btn-sm" data-post="${esc(p.productId)}">Post</button>`:''}
       <button class="dm-btn dm-btn-sec dm-btn-sm" data-stock="${esc(p.productId)}">${p.inStock===false?'Resume':'Pause'}</button>
       <button class="dm-btn dm-btn-danger dm-btn-sm" data-delist="${esc(p.productId)}">Delist</button>`}

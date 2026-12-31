@@ -1874,14 +1874,16 @@ if (!bc.profiles || bc.profiles._isFallback) {
       //   });
       chipHtml(addr, opts = {}) {
         const escChip = s => String(s ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
-        const short = addr ? (addr.length > 12 ? addr.slice(0, 6) + '…' + addr.slice(-4) : addr) : '?';
+        // The address is whatever a record says: the chip stands under every post, comment and task, so markup in it would run on all those pages.
+        addr = String(addr ?? '');
+        const short = addr ? escChip(addr.length > 12 ? addr.slice(0, 6) + '…' + addr.slice(-4) : addr) : '?';
         // Resolve order (docs/profile-redesign.md §A7): contacts (personal
         // rename) → resolved profile (async, below) → truncated addr.
         const contact = addr ? (bc.contacts?.getContacts?.() || []).find(c => c.addr === addr) : null;
         const initial = contact?.name ? escChip(contact.name) : short;
         const cid = 'bcpc' + (++bc.profiles._chipSeq);
         const size = opts.size || 16;
-        const html = `<span class="bc-pf-chip" data-bc-chip-id="${cid}" data-bc-addr="${addr || ''}" `
+        const html = `<span class="bc-pf-chip" data-bc-chip-id="${cid}" data-bc-addr="${escChip(addr)}" `
           + `style="display:inline-flex;align-items:center;gap:4px;max-width:100%">`
           + `<span class="bc-pf-chip-logo" style="width:${size}px;height:${size}px;flex:none"></span>`
           + `<span class="bc-pf-chip-name" style="font-family:monospace;font-size:11px;overflow:hidden;text-overflow:ellipsis">${initial}</span>`
@@ -3139,11 +3141,12 @@ if (!bc.net) {
       } catch { return 0; }
     }
     // NODE_REG|id|op|wocBaseUrl|net|…  INDEXER_REG|id|op|snapBaseUrl|kinds|…  WORKER_REG|id|op|wsUrl|anchors|…
+    const _SVC_ID = /^[\w.:@-]{1,64}$/;   // the name goes into ids and buttons of the network panel: a name, never markup
     function _parseReg(layer, rec) {
       if (!rec || rec.indexOf('|') < 0) return null;
       const f = rec.split('|');
       const head = { node:'NODE_REG', index:'INDEXER_REG', relay:'WORKER_REG' }[layer];
-      if (f[0] !== head || !f[3]) return null;
+      if (f[0] !== head || !f[3] || !_SVC_ID.test(f[1] || '')) return null;
       const p = { id:'reg-' + (f[1]||'').slice(0,12), svcId: f[1]||'', label: layer + ' · ' + (f[1]||'?'), url: f[3], operatorAddr: f[2]||null, discovered:true };
       // index/relay records carry an anchors csv (kinds, #geo_<prefix> shards, svc:*).
       if (layer !== 'node') p.anchors = (f[4] || '').split(',').filter(Boolean);
@@ -3265,7 +3268,7 @@ if (!bc.net) {
     function _parseSvcKinds(rec) {
       if (!rec || !rec.startsWith('WORKER_REG|')) return [];
       const f = rec.split('|');
-      if (!f[3]) return [];
+      if (!f[3] || !_SVC_ID.test(f[1] || '')) return [];
       // optional 9th field: advertised support/priority tariff, sat/day (same
       // convention as INDEXER_REG; live source = the worker's /health → sub block)
       const price = Number(f[8]);

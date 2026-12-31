@@ -106,6 +106,9 @@
   ];
 
   /* ────────────── helpers ─────────────────────────────────────── */
+  // Inside the code of an inline handler: onclick="f(${jsq(x)})", no quotes around it. esc() alone does not hold there: the browser turns &#39; back
+  // into ' before it runs the code, so a quote in somebody's record ran as code in the page that holds the wallet key (until 2026-12-31).
+  function jsq(v) { return esc(JSON.stringify(String(v ?? ''))); }
   function esc(s){ return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
   function uid(){ return Date.now().toString(36) + Math.random().toString(36).slice(2,8); }
   function textToHex(s){ return Array.from(new TextEncoder().encode(String(s==null?'':s))).map(b=>b.toString(16).padStart(2,'0')).join(''); }
@@ -2020,7 +2023,7 @@
     return `
       <div class="bs-card" data-open="${esc(book.bookId||book.id)}">
         <div class="bs-onchain-img" style="position:relative">
-          <img class="bs-card-img" src="${img}" alt="" onerror="this.onerror=null;this.src='${placeholderCoverDataUrl(book.bookId||book.id, book.title)}'">
+          <img class="bs-card-img" src="${img}" alt="" onerror="this.onerror=null;this.src=${jsq(placeholderCoverDataUrl(book.bookId||book.id, book.title))}">
           ${book.hasOnChainCover&&img.startsWith('data:')?'<span title="Image stored on-chain (BSV)" style="position:absolute;bottom:4px;right:4px;font-size:10px;background:rgba(0,0,0,.7);border-radius:3px;padding:1px 4px;line-height:16px">⛓</span>':''}
         </div>
         <div class="bs-card-body">
@@ -2029,7 +2032,7 @@
           <div class="bs-card-preview">${esc(book.preview||'')}</div>
           <div class="bs-card-row">
             <span class="bs-card-price">${esc(priceLabel(book))}</span>
-            ${book.subDays>0?`<span class="bs-card-sub">⏱ ${book.subDays}d</span>`:''}
+            ${book.subDays>0?`<span class="bs-card-sub">⏱ ${esc(book.subDays)}d</span>`:''}
             ${book.rating?.count?`<span class="bs-card-sub" title="${book.rating.count} rating(s)">★${book.rating.avg.toFixed(1)}</span>`:''}
           </div>
           <div class="bs-card-row">
@@ -2116,7 +2119,7 @@
           <div class="bs-listrow">
             <div class="bs-listinfo">
               <div class="bs-listtitle">${esc(it.title)}</div>
-              <div class="bs-listmeta">seller ${trimAddr(it.sellerAddr)} · pays ${trimAddr(it.payAddr)}</div>
+              <div class="bs-listmeta">seller ${esc(trimAddr(it.sellerAddr))} · pays ${esc(trimAddr(it.payAddr))}</div>
             </div>
             <span class="bs-card-price">${esc(priceLabel(it))}</span>
             <button class="bs-btn bs-btn-sec bs-btn-sm" data-rm-cart="${esc(it.bookId)}">✕</button>
@@ -2166,9 +2169,9 @@
           : '<span class="bs-listmeta">pending grant</span>';
       }
       return `<div class="bs-listrow">
-        <img src="${img}" onerror="this.onerror=null;this.src='${placeholderCoverDataUrl(e.bookId, book.title)}'">
+        <img src="${img}" onerror="this.onerror=null;this.src=${jsq(placeholderCoverDataUrl(e.bookId, book.title))}">
         <div class="bs-listinfo"><div class="bs-listtitle">${esc(book.title)}</div>
-          <div class="bs-listmeta">${relTime(e.ts)}${e.sellerAddr?' · '+trimAddr(e.sellerAddr):''}</div>${exp}</div>
+          <div class="bs-listmeta">${relTime(e.ts)}${e.sellerAddr?' · '+esc(trimAddr(e.sellerAddr)):''}</div>${exp}</div>
         ${action}</div>`;
     }).join('');
     return `
@@ -2281,7 +2284,7 @@
       ${books.map(b=>{
         const st=b.delisted?'<span class="bs-badge bs-b-del">delisted</span>':(b.inStock?'<span class="bs-badge bs-b-live">live</span>':'<span class="bs-badge bs-b-oos">oos</span>');
         return `<div class="bs-listrow" style="flex-wrap:wrap">
-          <img src="${esc(coverFor(b))}" onerror="this.onerror=null;this.src='${placeholderCoverDataUrl(b.bookId, b.title)}'">
+          <img src="${esc(coverFor(b))}" onerror="this.onerror=null;this.src=${jsq(placeholderCoverDataUrl(b.bookId, b.title))}">
           <div class="bs-listinfo">
             <div class="bs-listtitle">${esc(b.title)} ${st} ${b.listed?'<span class="bs-badge bs-b-pub">public</span>':'<span class="bs-badge bs-b-link">link</span>'}</div>
             <div class="bs-listmeta">${esc(priceLabel(b))}${b.subDays>0?' · '+b.subDays+'d':''} · ${esc(b.bookId)}</div>
@@ -2321,7 +2324,7 @@
         return `<div class="bs-listrow" style="flex-wrap:wrap">
           <div class="bs-listinfo">
             <div class="bs-listtitle">${esc(book.title||o.bookId)}</div>
-            <div class="bs-listmeta">buyer ${trimAddr(o.buyerAddr)} · ${o.priceSats} sats${o.cents!=null&&Number.isFinite(o.cents)?' ('+o.cents+'¢)':''} · ${relTime(o.ts)}${o.via==='worker'?' · via worker: '+esc(o.status||''):''}</div>
+            <div class="bs-listmeta">buyer ${esc(trimAddr(o.buyerAddr))} · ${esc(o.priceSats)} sats${o.cents!=null&&Number.isFinite(o.cents)?' ('+o.cents+'¢)':''} · ${relTime(o.ts)}${o.via==='worker'?' · via worker: '+esc(o.status||''):''}</div>
             <div class="bs-listmeta">pay tx: <a href="https://whatsonchain.com/tx/${esc(o.payTxid)}" target="_blank" style="color:var(--c-accent)">${esc(String(o.payTxid).slice(0,14))}…</a></div>
             <div style="margin-top:3px">${payBadge}</div>
             ${!hasKey?'<div class="bs-exp">⚠ No local AES key (publish from this device to grant)</div>':''}
@@ -2377,11 +2380,11 @@
           <button class="bs-btn bs-btn-sec bs-btn-sm" data-action="close-detail">✕</button></div>
         <div class="bs-box-body">
           <div class="bs-detail-top">
-            <img src="${esc(coverFor(d))}" onerror="this.onerror=null;this.src='${placeholderCoverDataUrl(d.bookId, d.title)}'">
+            <img src="${esc(coverFor(d))}" onerror="this.onerror=null;this.src=${jsq(placeholderCoverDataUrl(d.bookId, d.title))}">
             <div style="flex:1">
               <div style="font-size:13px;font-weight:700">${esc(d.title)}</div>
               <div class="bs-listmeta" style="margin:3px 0">${esc(d.author||d.storeName||'')}</div>
-              <div style="margin:8px 0"><span class="bs-card-price" style="font-size:16px">${esc(priceLabel(d))}</span> ${d.subDays>0?`<span class="bs-card-sub">⏱ ${d.subDays}-day access</span>`:''}</div>
+              <div style="margin:8px 0"><span class="bs-card-price" style="font-size:16px">${esc(priceLabel(d))}</span> ${d.subDays>0?`<span class="bs-card-sub">⏱ ${esc(d.subDays)}-day access</span>`:''}</div>
               <div class="bs-row" style="flex-wrap:wrap">${statusBadge} ${d.listed?'<span class="bs-badge bs-b-pub">public</span>':'<span class="bs-badge bs-b-link">by link</span>'} ${d.category?`<span class="bs-badge bs-b-link">${esc(catLabel(d.category))}</span>`:''} ${d.listed?'<span class="bs-badge bs-b-pub" title="Also anchored to the cross-app #MARKET feed">also on #MARKET</span>':''}</div>
               ${d.rating?.count?`<div class="bs-listmeta" style="margin-top:4px">${'★'.repeat(Math.round(d.rating.avg))}${'☆'.repeat(5-Math.round(d.rating.avg))} ${d.rating.avg.toFixed(1)} (${d.rating.count})</div>`:''}
             </div>

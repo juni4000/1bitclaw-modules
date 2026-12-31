@@ -2149,7 +2149,7 @@
     'type:milestone': { role: 'router', dom: 'money', ico: '🎯', l: 'Milestone',
       trust: (s, n) => (n?.cfEngine || s?.cfEngine) === 'contract' ? 'covenant' : 'record',
       sum: (s, n) => { const y = n.cfVotesYes || 0, no = n.cfVotesNo || 0;
-        return `✓${y} ✗${no} · need ${_b((s.required_pct || 60) + '%')}`; },
+        return `✓${esc(y)} ✗${esc(no)} · need ${_b((s.required_pct || 60) + '%')}`; },
       meter: (s, n) => { const y = n.cfVotesYes || 0, t = y + (n.cfVotesNo || 0); return t ? { v: y / t } : null; },
       ports: () => [{ id: 'pass', t: 'flow', l: 'released' }, { id: 'fail', t: 'flow', l: 'rejected' }] },
     // 2026-08-08: a `custom` node now compiles the `tx` kind — same card, same
@@ -3107,7 +3107,7 @@
 
   /* ── HTML escape ──────────────────────────────────────────────────────────── */
   function esc(s) {
-    return String(s || '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+    return String(s === 0 ? 0 : s || '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
   }
 
   /* ── notify/confirmAsync/promptAsync Native alert()/confirm()/prompt() block the WHOLE page (not just this script) behind an OS-level modal dialog. These three render as ordinary in-page DOM instead, using fully inline styles (no dependency on the mm- CSS block above… (archive §140) */
@@ -6627,7 +6627,7 @@
       ? '<span style="font-size:9px;background:rgba(34,197,94,.12);color:#22c55e;border-radius:3px;padding:1px 4px;margin-left:4px" title="A generic spend executor exists for this method — the ⚡ button can build a real on-chain spend">⚡ spend</span>'
       : '<span style="font-size:9px;background:rgba(148,163,184,.12);color:var(--c-text3);border-radius:3px;padding:1px 4px;margin-left:4px" title="No generic spend executor — buttons create an SC|I intent record, not an on-chain spend">📌 intent-only</span>';
     const proofNote = proofReqs.length
-      ? `<div style="font-size:9px;color:#f59e0b;line-height:1.4;margin:5px 0">Verified proof/header required for real spend: ${proofReqs.map(r => `${r.name}:${r.kind}`).join(', ')}. This button creates SC|I intent unless executor supplies proof context.</div>`
+      ? `<div style="font-size:9px;color:#f59e0b;line-height:1.4;margin:5px 0">Verified proof/header required for real spend: ${esc(proofReqs.map(r => `${r.name}:${r.kind}`).join(', '))}. This button creates SC|I intent unless executor supplies proof context.</div>`
       : '';
 
     // Shared tail: the two action buttons + fee line, identical for the
@@ -6643,7 +6643,7 @@
           </button>
           ${canWalletSpend ? '' : '<div style="font-size:9px;color:#f59e0b;line-height:1.4;margin-top:4px">This wallet cannot sign this beta spend route yet. Create an intent instead.</div>'}` : ''}
           <div style="font-size:9px;color:var(--c-text3);margin-top:4px;text-align:right">
-            Est. fee: ${feeEst.display}
+            Est. fee: ${esc(feeEst.display)}
           </div>`;
 
     // Collapsed mode (UX audit 2026-08-04): the whole form lives behind a <summary> carrying exactly what you choose a method BY — its name, the
@@ -6689,7 +6689,7 @@
             placeholder="${esc(p.type)}" value="${esc(defaultVal)}">
           ${/^sig(\[[0-9]+\])?$/i.test(String(p.type || '').replace(/\s+/g, '')) ? `<div style="font-size:9px;color:var(--c-text3);margin-top:2px">✍️ signature — produced by the executor at signing time; leave blank</div>` : ''}
           ${hints.length ? `<div class="mm-param-hints">
-            ${hints.map(h => `<div class="mm-param-hint ${h.kind}" data-hint-target="mp-${esc(methodName)}-${esc(p.name)}" data-hint-val="${esc(h.value)}" title="${esc(h.value)}">${esc(h.label)}</div>`).join('')}
+            ${hints.map(h => `<div class="mm-param-hint ${esc(h.kind)}" data-hint-target="mp-${esc(methodName)}-${esc(p.name)}" data-hint-val="${esc(h.value)}" title="${esc(h.value)}">${esc(h.label)}</div>`).join('')}
           </div>` : ''}
           `}
         </div>`;
@@ -7038,8 +7038,8 @@
           <div class="mm-cse-state-diff">${_stateHtml(currentStep.state, currentStep.templateBindings, currentStep.templateBindingsReason)}</div>
           <div style="margin-top:5px;display:flex;align-items:center;gap:6px">
             ${_confBadge(currentStep.confirmations)}
-            ${currentStep.blockHeight ? `<span style="font-size:9px;color:var(--c-text3)">block ${currentStep.blockHeight}</span>` : ''}
-            <span class="mm-cse-step-txid" data-txid="${esc(currentStep.txid)}" style="font-size:9px">${currentStep.txid?.slice(0,12)}…</span>
+            ${currentStep.blockHeight ? `<span style="font-size:9px;color:var(--c-text3)">block ${esc(currentStep.blockHeight)}</span>` : ''}
+            <span class="mm-cse-step-txid" data-txid="${esc(currentStep.txid)}" style="font-size:9px">${esc(currentStep.txid?.slice(0,12))}…</span>
           </div>
         </div>` : '<div style="font-size:11px;color:var(--c-text3);padding:8px 0">No history yet. Add deploy TXID below.</div>'}
 
@@ -7084,7 +7084,7 @@
                     : '<span style="color:#f59e0b">⏳ mempool</span>'}
                 </span>
               </div>
-              <span class="mm-cse-step-txid" data-txid="${esc(step.txid)}">${step.txid?.slice(0,16)}…</span>
+              <span class="mm-cse-step-txid" data-txid="${esc(step.txid)}">${esc(step.txid?.slice(0,16))}…</span>
               <div class="mm-cse-state-diff">
                 ${i===0 && !diffs?.length ? _stateHtml(step.state, step.templateBindings, step.templateBindingsReason) : _diffHtml(diffs)}
               </div>
@@ -7180,7 +7180,7 @@
         <!-- Method execution forms — filtered by participant role -->
         <div style="font-size:10px;font-weight:700;text-transform:uppercase;color:var(--c-text3);letter-spacing:.04em;margin:10px 0 6px;display:flex;align-items:center;gap:6px">
           <span>Execute Methods</span>
-          ${allowedMethods && !canEditBoard ? `<span style="font-size:9px;color:#22c55e;font-weight:400">(${participation.role} methods)</span>` : ''}
+          ${allowedMethods && !canEditBoard ? `<span style="font-size:9px;color:#22c55e;font-weight:400">(${esc(participation.role)} methods)</span>` : ''}
           ${/* G5 — the forms below are the "me, now" executor. (archive §217) */''}
           <a href="#" id="mm-cse-delegate" style="font-size:9px;color:var(--c-accent);font-weight:400;text-decoration:none"
              title="Same call, executed by someone else — creates a flow step wired to this instance with 'Who runs this step' set to a participant">📨 have someone else run one…</a>
@@ -7456,7 +7456,7 @@
           <div class="mm-import-row" data-fi="${i}" title="${esc(it.instanceTxid || it.txid)}">
             <span>${it.kind === 'deploy' ? '🚀' : it.kind === 'call' ? '⚡' : '📋'}</span>
             <span class="mm-import-rtitle">${esc(it.contractName)}${it.method ? '.' + esc(it.method) + '()' : ''}</span>
-            <span class="mm-import-rtype">${(it.instanceTxid || '').slice(0, 8)}…</span>
+            <span class="mm-import-rtype">${esc((it.instanceTxid || '').slice(0, 8))}…</span>
           </div>`).join('') + `</div>`;
         res.querySelectorAll('[data-fi]').forEach(row => {
           row.onclick = () => {
@@ -8160,7 +8160,7 @@
       <div id="mm-ds-status" style="font-size:11px;margin-top:9px;color:var(--c-text3)">
         ${!hashOk ? 'Set the document hash to enable signing/verification.'
           : sigs === null ? 'Not verified yet — hit 🔍 Verify signatures.'
-          : `<span style="color:${validCount >= minSigs ? '#22c55e' : '#f59e0b'};font-weight:700">${validCount}/${minSigs}</span> valid signature(s) · anchor #doc_${docHash.slice(0, 12)}`}
+          : `<span style="color:${validCount >= minSigs ? '#22c55e' : '#f59e0b'};font-weight:700">${validCount}/${minSigs}</span> valid signature(s) · anchor #doc_${esc(docHash.slice(0, 12))}`}
       </div>
       <div id="mm-ds-list" style="margin-top:6px">
         ${(sigs || []).map(s => `
@@ -8172,7 +8172,7 @@
               ${!s.ok && s.error ? ` · <span style="color:#f87171">${esc(s.error)}</span>` : ''}
             </span>
             <span style="color:var(--c-text3);flex-shrink:0">${s.ts ? _timeAgo(s.ts) : ''}</span>
-            ${s.txid ? `<a href="https://whatsonchain.com/tx/${s.txid}" target="_blank" style="color:var(--c-accent);flex-shrink:0;text-decoration:none">TX↗</a>` : ''}
+            ${s.txid ? `<a href="https://whatsonchain.com/tx/${esc(s.txid)}" target="_blank" style="color:var(--c-accent);flex-shrink:0;text-decoration:none">TX↗</a>` : ''}
           </div>`).join('')}
       </div>
       <div style="font-size:10px;color:var(--c-text3);margin-top:8px;line-height:1.5">
@@ -8499,7 +8499,7 @@
     return `
       <input class="mm-fq" id="mm-flow-q" type="search" placeholder="🔍 Search flows…" value="${esc(q)}" autocomplete="off" spellcheck="false">
       <div class="mm-flt">
-        ${FLOW_FILTERS.map(f => `<button class="mm-flt-chip${S._flowFilter === f.id ? ' on' : ''}" data-flt="${f.id}" title="${esc(f.tip)}">${f.label}</button>`).join('')}
+        ${FLOW_FILTERS.map(f => `<button class="mm-flt-chip${S._flowFilter === f.id ? ' on' : ''}" data-flt="${esc(f.id)}" title="${esc(f.tip)}">${f.label}</button>`).join('')}
       </div>`;
   }
 
@@ -8531,8 +8531,8 @@
       const chips = S._leftCollapsed ? '' : `
         <div class="mm-bi-meta">
           <span class="mm-bi-chip" style="color:${sCol};border-color:${sCol}55" title="Status of the latest run">${sIco} ${sLbl}</span>
-          <span class="mm-bi-chip" title="${f.steps} executable step(s)${f.annotations ? `, ${f.annotations} annotation(s)` : ''}">${f.steps} step${f.steps === 1 ? '' : 's'}</span>
-          ${f.participants ? `<span class="mm-bi-chip" title="People other than you who have to act">👥 ${f.participants}</span>` : ''}
+          <span class="mm-bi-chip" title="${esc(f.steps)} executable step(s)${f.annotations ? `, ${f.annotations} annotation(s)` : ''}">${esc(f.steps)} step${f.steps === 1 ? '' : 's'}</span>
+          ${f.participants ? `<span class="mm-bi-chip" title="People other than you who have to act">👥 ${esc(f.participants)}</span>` : ''}
           ${f.hasContracts ? '<span class="mm-bi-chip" title="Calls or deploys a smart contract">⛓</span>' : ''}
           ${f.hasPayments
             ? `<span class="mm-bi-chip money" title="Total declared by this flow's money steps. The exact figure, with fees and the maximum automatic spend, is in Review &amp; Prepare.">💰 ${esc(_satFmt(f.moneySats))} at risk</span>`
@@ -8549,12 +8549,12 @@
           <span class="mm-bi-chip" title="${esc(VIS[f.visibility][1])}">${VIS[f.visibility][0]}</span>
         </div>`;
       return `
-          <div class="mm-bi ${brd.id === activeId ? 'active' : ''}" data-bid="${brd.id}" data-initial="${esc((brd.title||'?')[0].toUpperCase())}"
+          <div class="mm-bi ${brd.id === activeId ? 'active' : ''}" data-bid="${esc(brd.id)}" data-initial="${esc((brd.title||'?')[0].toUpperCase())}"
                title="${esc(brd.title || brd.id)}" style="--mm-bhue:${_boardHue(brd.id)}">
             <span class="mm-bn">${esc(brd.title)}</span>
-            <span class="mm-bown" title="${esc(tip)}${kind === 'other' && brd.ownerAddr ? ' (' + String(brd.ownerAddr).slice(0, 10) + '…)' : ''}">${ico}</span>
-            ${kind === 'mine' ? '' : `<span class="mm-bfork" data-fork="${brd.id}" title="Make an editable copy of this flow under your own address">⑂</span>`}
-            <span class="mm-bdel" data-del="${brd.id}"
+            <span class="mm-bown" title="${esc(tip)}${kind === 'other' && brd.ownerAddr ? ' (' + esc(String(brd.ownerAddr).slice(0, 10)) + '…)' : ''}">${ico}</span>
+            ${kind === 'mine' ? '' : `<span class="mm-bfork" data-fork="${esc(brd.id)}" title="Make an editable copy of this flow under your own address">⑂</span>`}
+            <span class="mm-bdel" data-del="${esc(brd.id)}"
                   title="${onChainish(brd) ? 'Remove from my list — the on-chain snapshot stays' : 'Delete flow — never published, so this is permanent'}">✕</span>
             ${chips}
           </div>`;
@@ -9053,7 +9053,7 @@
       if (!full && !d.simple) return;
       if (q && !(d.type.includes(q) || _m(d.label) || _m(d.desc) || _m(group))) return;
       push(group, `
-        <div class="mm-lib-item" draggable="true" data-type="${d.type}"
+        <div class="mm-lib-item" draggable="true" data-type="${esc(d.type)}"
              style="--mm-tc:${PALETTE_GROUP_COLORS[group] || '#64748b'}" title="${esc(d.desc || '')}">
           <span class="mm-lib-ico">${d.icon}</span>
           <span class="mm-lib-lbl">${d.label}<small>${esc(d.desc || '')}</small></span>
@@ -9189,10 +9189,10 @@
     const rows = items.length
       ? items.map(it => {
           if (it.kind === 'link') {
-            return `<div class="mm-qitem"><div class="mm-qitem-icon">🔗</div><div class="mm-qitem-info"><div class="mm-qitem-name">Link: ${it.linkKind || 'references'}</div><div class="mm-qitem-meta">${it.fromId?.slice(0,8)} → ${it.toId?.slice(0,8)}</div></div></div>`;
+            return `<div class="mm-qitem"><div class="mm-qitem-icon">🔗</div><div class="mm-qitem-info"><div class="mm-qitem-name">Link: ${esc(it.linkKind || 'references')}</div><div class="mm-qitem-meta">${esc(it.fromId?.slice(0,8))} → ${esc(it.toId?.slice(0,8))}</div></div></div>`;
           }
           const icon = NODE_ICONS[it.type] || '📝';
-          return `<div class="mm-qitem"><div class="mm-qitem-icon">${icon}</div><div class="mm-qitem-info"><div class="mm-qitem-name">${esc(it.title)}</div><div class="mm-qitem-meta">${it.kind} · ${it.type} · ${_timeAgo(it.ts)}</div></div></div>`;
+          return `<div class="mm-qitem"><div class="mm-qitem-icon">${icon}</div><div class="mm-qitem-info"><div class="mm-qitem-name">${esc(it.title)}</div><div class="mm-qitem-meta">${esc(it.kind)} · ${esc(it.type)} · ${_timeAgo(it.ts)}</div></div></div>`;
         }).join('')
       : '<div style="color:var(--c-text3);font-size:12px;padding:16px 0;text-align:center">✓ Flow is synced with blockchain</div>';
     return `
@@ -10088,7 +10088,7 @@
         ? schedule.groups.map(g => `  ${g.group}: one of ${g.branches.map(b => `${b.branch.replace(/^#/, 'step ')} (${b.sats} sat)`).join(' / ')} → ${g.sats} sat funded once`).join('\n') + '\n'
         : '') +
       `\n` +
-      `1) Deploy WorkflowEscrowV2 with these constructor args (e.g. "node contract-dev.mjs deploy workflowescrowv2 --args '<json>' --sats ${schedule.budget} --broadcast"):\n\n` +
+      `1) Deploy WorkflowEscrowV2 with these constructor args (e.g. "node contract-dev.mjs deploy workflowescrowv2 --args '<json>' --sats ${esc(schedule.budget)} --broadcast"):\n\n` +
       JSON.stringify(ctorArgs, null, 2) +
       `\n\n2) Set the resulting instance txid as "escrowInstanceTxid" on each 🔐 Payment via Escrow V2 step.\n` +
       `3) Review &amp; Prepare → Publish &amp; Run unattended — the pinned wfId keeps this schedule's root valid.`
@@ -10379,7 +10379,7 @@
       + `Recipients: ${schedule.leaves.length}\n`
       + schedule.leaves.map(l => `  ${l.address} — up to ${l.perTxCapSats} sat per transaction`).join('\n')
       + `\nRoot: ${schedule.root}\n\n`
-      + `1) Deploy PolicyVault with these constructor args (e.g. "node contract-dev.mjs deploy policyvault --args '<json>' --sats ${next.budgetSats} --broadcast"):\n\n`
+      + `1) Deploy PolicyVault with these constructor args (e.g. "node contract-dev.mjs deploy policyvault --args '<json>' --sats ${esc(next.budgetSats)} --broadcast"):\n\n`
       + JSON.stringify(ctorArgs, null, 2)
       + `\n\n2) Set the resulting instance txid as "vaultInstanceTxid" on each 🏦 Payment via Policy Vault step.\n`
       + `3) Review &amp; Prepare → Publish &amp; Run unattended — this allowlist is committed into the definition as policy.policyVault, and the runner refuses to spend unless its root matches the vault on chain.`
@@ -10635,7 +10635,7 @@
               ? `<div style="font-size:9px;color:#f85149;font-weight:700" title="Every step on your flow will pause for you on this runner: ${esc(cov.missing.join(', '))}">⛔ covers 0/${cov.total} — will pause on everything</div>`
               : cov.ok === cov.total
                 ? `<div style="font-size:9px;color:#3fb950">✅ covers all ${cov.total} step kind${cov.total > 1 ? 's' : ''} on this flow</div>`
-                : `<div style="font-size:9px;color:#f0883e" title="Will pause on: ${esc(cov.missing.join(', '))}">covers ${cov.ok}/${cov.total} step kinds</div>`;
+                : `<div style="font-size:9px;color:#f0883e" title="Will pause on: ${esc(cov.missing.join(', '))}">covers ${esc(cov.ok)}/${cov.total} step kinds</div>`;
           return `
           <div class="mm-runner-row" data-idx="${i}" style="border:1px solid var(--c-border,#30363d);border-radius:8px;padding:8px 10px;margin-bottom:6px;cursor:pointer;display:flex;justify-content:space-between;align-items:center">
             <div>
@@ -11051,7 +11051,7 @@
         ${cost.declaredValue ? cell('runner paid out (declared)', esc(_satFmt(cost.declaredValue)), 'What the signed definition said these completed steps pay. The transaction ids are listed in the proof — settle them there rather than trusting this figure') : ''}
         ${cost.runnerFeeSats ? cell('runner fee', esc(_satFmt(cost.runnerFeeSats)), 'Paid to the operator for running this flow — separate from miner fees') : ''}
         ${cost.budgetDeposited ? cell('budget deposited', esc(_satFmt(cost.budgetDeposited)), 'What you deposited to this runner for this flow') : ''}
-        ${cost.failed ? `<span style="color:#f85149" title="Failed and retried steps still cost miner fees — they are counted, not hidden">${cost.failed} failed${cost.retried ? ` · ${cost.retried} retried` : ''}</span>` : ''}
+        ${cost.failed ? `<span style="color:#f85149" title="Failed and retried steps still cost miner fees — they are counted, not hidden">${esc(cost.failed)} failed${cost.retried ? ` · ${cost.retried} retried` : ''}</span>` : ''}
         ${cost.budgetDeposited ? `<span style="width:100%;color:#f59e0b">Unspent budget stays at the runner payout address — it is not refunded automatically, on a kill or otherwise</span>` : ''}
       </div>`;
   }
@@ -11325,10 +11325,10 @@
       const wc = it.waitCondition || it.meta?.waitCondition;
       const confGate = it.status === 'blocked' && it.meta?.awaitConfTxid;
       const txLink = it.txid && /^[0-9a-f]{64}$/i.test(it.txid)
-        ? ` <a href="https://whatsonchain.com/tx/${it.txid}" target="_blank" rel="noopener" style="color:var(--c-accent);text-decoration:none" onclick="event.stopPropagation()">↗</a>` : '';
+        ? ` <a href="https://whatsonchain.com/tx/${esc(it.txid)}" target="_blank" rel="noopener" style="color:var(--c-accent);text-decoration:none" onclick="event.stopPropagation()">↗</a>` : '';
       const lock = it.status === 'sent' && it.meta?.escrow;
       const lockLink = lock && txLink && /^\w+$/.test(lock.contract || '')
-        ? `<a class="mm-run-btn" data-open-lock href="/claim/${it.txid}" target="_blank" rel="noopener" style="text-decoration:none" title="The page to send to the recipient; from block ${Number(lock.refundHeight) || '?'} you can take the money back there" onclick="event.stopPropagation()">🔓 Open</a>` : '';
+        ? `<a class="mm-run-btn" data-open-lock href="/claim/${esc(it.txid)}" target="_blank" rel="noopener" style="text-decoration:none" title="The page to send to the recipient; from block ${Number(lock.refundHeight) || '?'} you can take the money back there" onclick="event.stopPropagation()">🔓 Open</a>` : '';
       return `<div class="mm-run-step"${it.meta?.nodeId ? ` data-nid="${esc(it.meta.nodeId)}"` : ''}>
         <span style="color:${color};width:14px;flex-shrink:0;text-align:center">${ico}</span>
         <span class="mm-run-lbl" title="${esc(it.label || it.id)}">${esc(it.label || it.id)}${txLink}</span>
@@ -11337,9 +11337,9 @@
         ${isWait && wc ? `<span class="mm-run-chip" style="color:#3b82f6" title="${esc(wc.description || '')}">⏳${esc(wc.recordType || '?')}</span>` : ''}
         <span class="mm-run-act">
           ${lockLink}
-          ${canSend ? `<button class="mm-run-btn" data-run-send="${it.id}" title="Broadcast">📤</button>` : ''}
-          ${it.status === 'failed' ? `<button class="mm-run-btn" data-run-send="${it.id}" title="Retry">↩</button>` : ''}
-          ${isWait && !['sent', 'failed', 'rejected'].includes(it.status) ? `<button class="mm-run-btn" data-run-wait="${it.id}" title="Check chain now">🔍</button>` : ''}
+          ${canSend ? `<button class="mm-run-btn" data-run-send="${esc(it.id)}" title="Broadcast">📤</button>` : ''}
+          ${it.status === 'failed' ? `<button class="mm-run-btn" data-run-send="${esc(it.id)}" title="Retry">↩</button>` : ''}
+          ${isWait && !['sent', 'failed', 'rejected'].includes(it.status) ? `<button class="mm-run-btn" data-run-wait="${esc(it.id)}" title="Check chain now">🔍</button>` : ''}
         </span>
       </div>`;
     };
@@ -11413,7 +11413,7 @@
         ? `<div style="font-size:9px;color:var(--c-text3);padding:1px 4px">👤 Who can move it: <span style="color:var(--c-text2)">${esc(_whoCanResolveStep(w, _blockIdx))}</span></div>` : '';
       const [, lastCol] = _WF_ST[last] || ['·', '#58a6ff'];
       const txLink = w.txid && /^[0-9a-f]{64}$/i.test(w.txid)
-        ? ` <a href="https://whatsonchain.com/tx/${w.txid}" target="_blank" rel="noopener" style="color:var(--c-accent);text-decoration:none" onclick="event.stopPropagation()">↗</a>` : '';
+        ? ` <a href="https://whatsonchain.com/tx/${esc(w.txid)}" target="_blank" rel="noopener" style="color:var(--c-accent);text-decoration:none" onclick="event.stopPropagation()">↗</a>` : '';
       const stepRows = steps.length ? steps.map(s => {
         const rs = stepsSource?.[s.idx];
         // H5.5: a verified-but-unconfirmed TX_PUSH for this exact step, only
@@ -11424,7 +11424,7 @@
         const status = rs?.status || (isProv ? 'provisional' : 'pending');
         const [ico, col] = isProv ? ['◌', '#8b949e'] : (_WF_ST[status] || ['·', 'var(--c-text3)']);
         const stx = rs?.txid && /^[0-9a-f]{64}$/i.test(rs.txid)
-          ? ` <a href="https://whatsonchain.com/tx/${rs.txid}" target="_blank" rel="noopener" style="color:var(--c-accent);text-decoration:none" onclick="event.stopPropagation()">↗</a>` : '';
+          ? ` <a href="https://whatsonchain.com/tx/${esc(rs.txid)}" target="_blank" rel="noopener" style="color:var(--c-accent);text-decoration:none" onclick="event.stopPropagation()">↗</a>` : '';
         // Фаза 7.1 — per-actor WF_STEP events (_ingestWfStep), folded in
         // alongside the overall WF_RUN status: "2/3 done" style detail for a
         // multi-actor/quorum step, instead of only ever showing one opaque
@@ -11549,7 +11549,7 @@
         ${runSelector}
         ${triggersHtml}
         ${w.escrowV2 ? `<div class="mm-run-esc2" style="margin-top:4px;font-size:9px;color:var(--c-text3);border-top:1px solid var(--c-border,#30363d);padding-top:4px">
-          🔐 Escrow V2: ${w.escrowV2.leafCount} step(s), budget ${Number(w.escrowV2.budgetSats || 0).toLocaleString('en-US')} sat, root ${esc(String(w.escrowV2.root || '').slice(0, 10))}…
+          🔐 Escrow V2: ${esc(w.escrowV2.leafCount)} step(s), budget ${Number(w.escrowV2.budgetSats || 0).toLocaleString('en-US')} sat, root ${esc(String(w.escrowV2.root || '').slice(0, 10))}…
           ${w.escrowV2.instanceTxid ? ` · <a href="https://whatsonchain.com/tx/${esc(w.escrowV2.instanceTxid)}" target="_blank" rel="noopener" style="color:var(--c-accent,#58a6ff)">instance</a>` : ' · <span style="color:#f59e0b">no instance bound yet</span>'}
           ${isWif && w.escrowV2.instanceTxid ? `<button class="mm-run-btn" data-wf-esc2-refund="${esc(wfId)}" data-esc2-instance="${esc(w.escrowV2.instanceTxid)}" data-esc2-lock="${esc(String(w.escrowV2.refundLocktime || 0))}" title="Queue a refund() call — the owner reclaims whatever budget is left, but ONLY once block height ${esc(String(w.escrowV2.refundLocktime || 0))} has passed (the contract itself enforces this via CLTV — queuing early just fails on broadcast, no funds at risk)" style="margin-left:6px">🔓 Refund</button>` : ''}
           <span title="Live remaining/paidMask needs re-fetching the instance's current on-chain UTXO — not read here yet (Phase 5.3 follow-up); check via 'node contract-dev.mjs status &lt;txid&gt; --contract workflowescrowv2' meanwhile">ⓘ</span>
@@ -11588,8 +11588,8 @@
         <span class="mm-run-lbl" title="${esc(n.title)}">${esc(n.title)}</span>
         <span class="mm-run-chip" title="${esc(res?.reason || '')}">${st}</span>
         <span class="mm-run-act">
-          ${fired || att ? `<button class="mm-run-btn" data-run-rearm="${n.id}" title="Re-arm — allow this condition to fire again">♻</button>` : ''}
-          ${!fired ? `<button class="mm-run-btn" data-run-fire="${n.id}" title="Evaluate & fire now">⚡</button>` : ''}
+          ${fired || att ? `<button class="mm-run-btn" data-run-rearm="${esc(n.id)}" title="Re-arm — allow this condition to fire again">♻</button>` : ''}
+          ${!fired ? `<button class="mm-run-btn" data-run-fire="${esc(n.id)}" title="Evaluate & fire now">⚡</button>` : ''}
         </span>
       </div>`;
     }).join('');
@@ -13825,7 +13825,7 @@
           </div>
           <div class="mm-wcan-h">What a flow can do</div>
           <div class="mm-wcan">
-            ${USE_CASES.filter(u => u.templates.length && u.id !== 'signatures').map(u => `<button data-goal="${u.id}">${u.icon} ${esc(u.title)}<small>${esc(u.sub)}</small></button>`).join('')}
+            ${USE_CASES.filter(u => u.templates.length && u.id !== 'signatures').map(u => `<button data-goal="${esc(u.id)}">${u.icon} ${esc(u.title)}<small>${esc(u.sub)}</small></button>`).join('')}
           </div>
           <ul class="mm-wcan-all">
             <li><b>It does not get stuck on silence.</b> Give a step a time limit and say what happens if nobody answers.</li>
@@ -15187,7 +15187,7 @@
       if (!_solUI()) return;
       await window.__v3.loadModule('solutions-catalog'); await window.__v3.loadModule('solutions');
       for (const s of await window.__v3sol.ready()) modal.querySelectorAll(`.mm-uc-match[data-tpl="${s.tpl}"]>div:first-child`).forEach(d => {
-        d.insertAdjacentHTML('beforeend', ` <a class="mm-uc-sol" href="/solutions/${s.id}" style="font-size:9px;color:#f7931a">✦ Solution</a>`);
+        d.insertAdjacentHTML('beforeend', ` <a class="mm-uc-sol" href="/solutions/${esc(s.id)}" style="font-size:9px;color:#f7931a">✦ Solution</a>`);
         d.lastChild.onclick = (e) => { e.preventDefault(); modal.remove(); window.__v3.nav('solutions', s.id); };
       });
     } catch {}
@@ -15371,7 +15371,7 @@
                  is the first time the reader has one in front of them. */''}
             <div style="font-size:12px;font-weight:700;color:#7ee787;margin-bottom:4px">🎫 ${esc(plan.proof.title)} — a demo ${_conceptChipHtml('proof')}</div>
             <div style="font-size:11px;color:var(--c-text2,#c9d1d9);line-height:1.5">${esc(plan.proof.line)}</div>
-            <div style="font-size:10px;color:var(--c-text3,#8b949e);margin-top:6px">${plan.proof.steps} step(s) rehearsed · ${plan.totalMoney ? _satFmt(plan.totalMoney) + ' would have moved' : 'no money would have moved'} · nothing was sent</div>
+            <div style="font-size:10px;color:var(--c-text3,#8b949e);margin-top:6px">${esc(plan.proof.steps)} step(s) rehearsed · ${plan.totalMoney ? _satFmt(plan.totalMoney) + ' would have moved' : 'no money would have moved'} · nothing was sent</div>
           </div>` : ''}
         <div style="display:flex;justify-content:space-between;gap:8px">
           <button id="mm-sb-prev" ${at === 0 ? 'disabled' : ''} style="padding:6px 13px;font-size:12px;background:none;border:1px solid var(--c-border,#30363d);color:var(--c-text2,#8b949e);border-radius:6px;cursor:${at === 0 ? 'default' : 'pointer'};opacity:${at === 0 ? '.4' : '1'}">← Back</button>
@@ -15412,7 +15412,7 @@
     if (!model.next) return '';
     if (g.dismissed) {
       return `<div class="mm-guide mm-guide-compact" id="mm-guide-compact" role="region" aria-label="Setup progress" style="display:flex;align-items:center;gap:8px;padding:4px 8px">
-        <span style="font-size:10px;color:var(--c-text3)">Setup ${model.doneCount}/${model.total} · Next: ${esc(model.next.label)}</span>
+        <span style="font-size:10px;color:var(--c-text3)">Setup ${esc(model.doneCount)}/${model.total} · Next: ${esc(model.next.label)}</span>
         <button class="mm-guide-dismiss" id="mm-guide-restore" style="margin-left:auto">Show setup guide</button>
       </div>`;
     }
@@ -15425,7 +15425,7 @@
       <div class="mm-guide" id="mm-guide" role="region" aria-label="Setup checklist">
         <button class="mm-guide-head" id="mm-guide-toggle" aria-expanded="${open ? 'true' : 'false'}" aria-controls="mm-guide-body">
           <span class="mm-guide-prog" aria-hidden="true"><span style="width:${pct}%"></span></span>
-          <span class="mm-guide-step">${model.doneCount}/${model.total}</span>
+          <span class="mm-guide-step">${esc(model.doneCount)}/${model.total}</span>
           <span class="mm-guide-next">
             <b>Next:</b> ${esc(model.next.label)}
             ${model.next.detail ? `<span class="mm-guide-det">— ${esc(model.next.detail)}</span>` : ''}
@@ -15435,9 +15435,9 @@
         <div class="mm-guide-body" id="mm-guide-body" ${open ? '' : 'hidden'}>
           <ol class="mm-guide-list">
             ${model.items.map(it => `
-              <li class="mm-guide-item mm-gi-${it.state}">
+              <li class="mm-guide-item mm-gi-${esc(it.state)}">
                 <span class="mm-gi-ico" aria-hidden="true">${STATE_ICO[it.state]}</span>
-                <span class="mm-gi-state-sr">${it.state}</span>
+                <span class="mm-gi-state-sr">${esc(it.state)}</span>
                 <span class="mm-gi-main">
                   <span class="mm-gi-label">${esc(it.label)}</span>
                   ${it.detail ? `<span class="mm-gi-detail">${esc(it.detail)}</span>` : ''}
@@ -15450,9 +15450,9 @@
             <div class="mm-ready" id="mm-ready" role="group" aria-label="Readiness">
               <div class="mm-ready-h">Before this can actually run <span class="mm-ready-note">— planning information; none of it stops you rehearsing</span></div>
               ${rdyItems.map(i => `
-                <div class="mm-ready-row mm-rr-${i.status}">
+                <div class="mm-ready-row mm-rr-${esc(i.status)}">
                   <span aria-hidden="true">${rdyIco[i.status]}</span>
-                  <span class="mm-rr-sr">${i.status}</span>
+                  <span class="mm-rr-sr">${esc(i.status)}</span>
                   <span class="mm-rr-label">${esc(i.label)}</span>
                   ${i.detail ? `<span class="mm-rr-detail">${esc(i.detail)}</span>` : ''}
                 </div>`).join('')}
@@ -16554,7 +16554,7 @@
       <div class="mm-diff" id="mm-diff" style="border:1px solid ${diff.counts.critical ? '#f85149' : '#f0883e'};border-radius:8px;padding:10px 12px;margin:10px 0">
         <div style="font-size:11px;font-weight:700;color:var(--c-text,#e6edf3);margin-bottom:6px">
           What changed since the published version
-          <span style="font-weight:400;color:var(--c-text3,#8b949e)">— ${diff.counts.critical} serious, ${diff.counts.warn} worth checking</span>
+          <span style="font-weight:400;color:var(--c-text3,#8b949e)">— ${esc(diff.counts.critical)} serious, ${esc(diff.counts.warn)} worth checking</span>
         </div>
         ${diff.byCategory.map(g => `
           <div style="margin-bottom:6px">
@@ -16812,19 +16812,19 @@
         const liveBadge = isWatched
           ? `<div class="mm-cf-live${isUms ? '' : ' polling'}" title="${isUms ? 'UMS live' : 'Polling 30s'}">${isUms ? '🔴 LIVE' : '⏳ POLL'}</div>`
           : '';
-        return `${liveBadge}<div class="mm-cf-stats"><span class="mm-cf-raised">⚡ ${n.cfRaisedSats || 0} sat</span><span class="mm-cf-goal">/ ${n.cfGoalSats} sat</span></div>
+        return `${liveBadge}<div class="mm-cf-stats"><span class="mm-cf-raised">⚡ ${esc(n.cfRaisedSats || 0)} sat</span><span class="mm-cf-goal">/ ${esc(n.cfGoalSats)} sat</span></div>
                 <div class="mm-cf-progress"><div class="mm-cf-bar" style="width:${pct}%"></div></div>`;
       };
       const _pledgeChip = () => {
         if (n.type !== 'pledge') return '';
         const st = n.cfStatus === 'confirmed' ? '⛓' : n.cfStatus === 'refunded' ? '🔄' : '⏳';
-        return `<div class="mm-pledge-chip">${st} ${n.cfSats || 0} sat</div>`;
+        return `<div class="mm-pledge-chip">${st} ${esc(n.cfSats || 0)} sat</div>`;
       };
       const _voteRow = () => {
         if (n.type !== 'milestone') return '';
         const yes = n.cfVotesYes || 0, no = n.cfVotesNo || 0, total = yes + no;
         const pct = total ? Math.round(yes / total * 100) : 0;
-        return `<div class="mm-vote-row"><span class="mm-vote-yes">✓${yes}</span><span class="mm-vote-no">✗${no}</span><span class="mm-vote-pct">${pct}%</span></div>`;
+        return `<div class="mm-vote-row"><span class="mm-vote-yes">✓${esc(yes)}</span><span class="mm-vote-no">✗${esc(no)}</span><span class="mm-vote-pct">${pct}%</span></div>`;
       };
       const _contractBadge = () => {
         if (n.type !== 'contract') return '';
@@ -16839,7 +16839,7 @@
             isSpent ? '<div class="mm-contract-spent" title="Spent"></div>' :
             '<div style="width:6px;height:6px;border-radius:50%;background:var(--c-border);flex-shrink:0"></div>'}
           <span class="mm-contract-name">${esc(name)}</span>
-          <span class="mm-contract-step">step ${realStep}</span>
+          <span class="mm-contract-step">step ${esc(realStep)}</span>
         </div>`;
       };
       // Overlay condition badge — ✅met/⏳pending/❌not met/❓unknown via evaluateCondition(multi_contract)
@@ -16854,7 +16854,7 @@
         const fired = n._condFiredAt ? ` · 🔥 fired ${_timeAgo(Math.floor(n._condFiredAt/1000))}`
           : (n._condFireAttempts ? ` · ⚠ trigger failed ×${n._condFireAttempts}` : '');
         const failTitle = !n._condFiredAt && n._condFireResult?.reason ? ` · last: ${n._condFireResult.reason}` : '';
-        return `<div class="mm-cond-badge ${cls}" title="${esc((res.reason || '') + failTitle)}">${label} · ${condSpec.aggregation || 'AND'} (${subs.length})${fired}</div>`;
+        return `<div class="mm-cond-badge ${cls}" title="${esc((res.reason || '') + failTitle)}">${label} · ${esc(condSpec.aggregation || 'AND')} (${subs.length})${fired}</div>`;
       };
       // Workflow step badge — ready / blocked / executed / error, via evaluateCondition on linked contract state
       const _workflowBadge = () => {
@@ -16929,7 +16929,7 @@
         const label = ref.txid.slice(0, 8) + '…';
         const cls = ref.status === 'confirmed' ? 'confirmed' : ref.status === 'spent' ? 'spent' : 'unconfirmed';
         const icon = ref.status === 'confirmed' ? '⛓' : ref.status === 'spent' ? '✓' : '⏳';
-        return `<div class="mm-tx-ref ${cls}" data-txid="${ref.txid}" title="${ref.txid}\nStatus: ${ref.status||'unconfirmed'}\n${ref.blockHeight?'Block: '+ref.blockHeight:''}">${icon} ${label}</div>`;
+        return `<div class="mm-tx-ref ${cls}" data-txid="${esc(ref.txid)}" title="${esc(ref.txid)}\nStatus: ${esc(ref.status||'unconfirmed')}\n${ref.blockHeight?'Block: '+esc(ref.blockHeight):''}">${icon} ${label}</div>`;
       };
 
       // ── Flow design system: role → silhouette, domain → colour, state → border.
@@ -16962,7 +16962,7 @@
           </div>
           ${showSum ? `<div class="mm-nsum" title="${esc(String(K.sum).replace(/<[^>]+>/g, ''))}">${K.sum}</div>` : ''}
           ${K.meter ? `<div class="mm-nmeter"><i style="width:${Math.max(0, Math.min(100, Math.round(K.meter.v * 100)))}%"></i></div>` : ''}
-          ${(n.img && showContent) ? `<div class="mm-nimg"><img src="${n.img}" alt="" loading="lazy"></div>` : ''}
+          ${(n.img && showContent) ? `<div class="mm-nimg"><img src="${esc(n.img)}" alt="" loading="lazy"></div>` : ''}
           ${noteText ? `<div class="mm-nnote${isExp ? ' mm-expanded' : ''}" title="${isExp ? 'Click to collapse' : 'Click to expand full text'}">${esc(noteText)}</div>` : ''}
           ${_cfProgress()}
           ${_pledgeChip()}
@@ -16974,9 +16974,9 @@
           ${_executorChipHtml(n, b, runSt)}
           ${_actorChip()}
           <div class="mm-nfooter">
-            <span class="mm-nbadge">${n.type}${n.files?.length ? ' 📎' : ''}</span>
+            <span class="mm-nbadge">${esc(n.type)}${n.files?.length ? ' 📎' : ''}</span>
             ${noteText && noteText.length > 24 ? `<button class="mm-nexp" title="${isExp ? 'Collapse text' : 'Expand full text'}">${isExp ? '⤡' : '⤢'}</button>` : ''}
-            <span class="mm-ncat" style="color:${catColor}">${cat}</span>
+            <span class="mm-ncat" style="color:${catColor}">${esc(cat)}</span>
           </div>
           ${n.geo ? `<div class="mm-ngeo" title="${esc(n.geo)}${n.geoPublish ? ' · published to geo feed' : ''} — click to view on map">📍 ${esc(n.geo)}${n.geoPublish ? ' 📡' : ''}</div>` : ''}
           ${(() => { const ed=_lastEdit(b.id,n.id); return ed?`<div class="mm-edit-attr"><span class="mm-edit-dot" style="background:${_addrColor(ed.editorAddr)}"></span><span class="mm-edit-who">✏️ ${window.__v3?.bc?.profiles?.chipHtml?.(ed.editorAddr,{size:12}) || _shortAddr(ed.editorAddr)} · ${_timeAgo(ed.ts)}</span></div>`:''; })()}
@@ -16988,12 +16988,12 @@
             const y = _portY(i);
             const cls = 'mm-port' + (y != null ? ' mm-pfix' : '');
             const ttl = `${p.l || p.id} — ${p.t === 'data' ? 'data binding' : p.t === 'signal' ? 'timeout / exception' : 'execution flow'}`;
-            return `<div class="${cls}" data-port="right" data-pt="${p.t}" data-pid="${esc(p.id)}"${y != null ? ` data-py="${y}" style="top:${y}px"` : ''} title="${esc(ttl)}"></div>`
+            return `<div class="${cls}" data-port="right" data-pt="${esc(p.t)}" data-pid="${esc(p.id)}"${y != null ? ` data-py="${y}" style="top:${y}px"` : ''} title="${esc(ttl)}"></div>`
               + (multiOut ? `<div class="mm-plabel" style="top:${y - 5}px">${esc(p.l || p.id)}</div>` : '');
           }).join('')}
         </div>
         ${isLocked ? `<div class="mm-lock-badge" title="${access?'You have access':'Locked — purchase to unlock'}">${access?'🔑':'🔒'}</div>` : ''}
-        ${n._txStatus === 'sent'   ? `<div class="mm-tx-badge sent"   title="TX sent: ${n._txid ? n._txid.slice(0,16)+'…' : ''}">✅</div>` : ''}
+        ${n._txStatus === 'sent'   ? `<div class="mm-tx-badge sent"   title="TX sent: ${n._txid ? esc(n._txid.slice(0,16))+'…' : ''}">✅</div>` : ''}
         ${n._txStatus === 'failed' ? `<div class="mm-tx-badge failed" title="${esc(n._txError||'failed')}">❌</div>` : ''}
         ${_txRefBadge()}
         <button class="mm-node-child-btn" title="Add connected node" tabindex="-1">+</button>`;
@@ -17130,7 +17130,7 @@
         <div class="mm-phase-h"><span aria-hidden="true">▸</span> ${esc(ph.title)}</div>
         ${ph.owner ? `<div class="mm-phase-own">${esc(_term('actor'))}: ${esc(_shortAddr(ph.owner))}</div>` : ''}
         <div class="mm-phase-sum">${esc(_phaseSummary(ph))}</div>
-        ${ph.blockers ? `<div class="mm-phase-warn">⛔ ${ph.blockers} unfinished step${ph.blockers === 1 ? '' : 's'} in here</div>` : ''}
+        ${ph.blockers ? `<div class="mm-phase-warn">⛔ ${esc(ph.blockers)} unfinished step${ph.blockers === 1 ? '' : 's'} in here</div>` : ''}
         ${ph.moneySats ? `<div class="mm-phase-money">💰 ${esc(_satFmt(ph.moneySats))} at risk</div>` : ''}`;
       const openIt = () => { _togglePhase(b, ph.id); renderCenter(); };
       card.addEventListener('click', openIt);
@@ -17727,7 +17727,7 @@
       const marker = CONN_COLOR[kind] ? kind : 'references';
       parts.push(`<path class="${cls}" d="${_edgePath(x1, y1, x2, y2)}" stroke="${color}" stroke-width="${w}" opacity="${op}" style="color:${color}" marker-end="url(#mm-arr-${marker})"/>`);
       if (label && !isBranch) {
-        parts.push(`<text class="mm-e-lbl" x="${(x1 + x2) / 2}" y="${(y1 + y2) / 2 - 6}" fill="${color}">${kind.replace(/_/g, ' ')}</text>`);
+        parts.push(`<text class="mm-e-lbl" x="${(x1 + x2) / 2}" y="${(y1 + y2) / 2 - 6}" fill="${color}">${esc(kind.replace(/_/g, ' '))}</text>`);
       }
     }
     const _seenFolded = new Set();
@@ -17957,10 +17957,10 @@
       <div class="mm-sheet-handle" id="mm-sheet-handle"></div><button class="mm-sheet-expand" id="mm-sheet-expand" title="Toggle full screen">⛶</button>
       <div class="mm-iw mm-author-mode-${esc(_authorMode())}" data-author-mode="${esc(_authorMode())}">
         <div class="mm-itabs">
-          ${SECTIONS.map(s => `<button class="mm-itab${s === activeSection ? ' on' : ''}" data-isec="${s.id}" data-itab="${s.tabs[0].id}">${s.l}</button>`).join('')}
+          ${SECTIONS.map(s => `<button class="mm-itab${s === activeSection ? ' on' : ''}" data-isec="${esc(s.id)}" data-itab="${esc(s.tabs[0].id)}">${s.l}</button>`).join('')}
         </div>
         ${activeSection.tabs.length > 1 ? `<div class="mm-isubtabs">
-          ${activeSection.tabs.map(t => `<button class="mm-isubtab${_itab === t.id ? ' on' : ''}" data-itab="${t.id}">${t.l}</button>`).join('')}
+          ${activeSection.tabs.map(t => `<button class="mm-isubtab${_itab === t.id ? ' on' : ''}" data-itab="${esc(t.id)}">${t.l}</button>`).join('')}
         </div>` : ''}
         ${/* Задача 2.7 (flows-beginner-clarity-plan-2026-08-23) — the bar used to render on EVERY inspector tab: Files, History, Links, Access, Signatures, DeFi, Contract. (archive §426) */''}
         ${MODEBAR_TABS.has(_itab) ? _authorModeBarHtml() + _authorSurfaceNoteHtml(_itab) : ''}
@@ -18012,8 +18012,8 @@
                 </select>
               </div>` : ''}
               <div class="mm-defi-row"><span class="mm-defi-key">Status</span><span class="mm-defi-val ${funded?'ok':expired?'err':'warn'}">${funded?'✅ Funded':expired?'⛔ Expired':'⏳ Active'}</span></div>
-              <div class="mm-defi-row"><span class="mm-defi-key">Goal</span><span class="mm-defi-val">${goal} sat</span></div>
-              <div class="mm-defi-row"><span class="mm-defi-key">Raised</span><span class="mm-defi-val ok">${raised} sat (${pct}%)</span></div>
+              <div class="mm-defi-row"><span class="mm-defi-key">Goal</span><span class="mm-defi-val">${esc(goal)} sat</span></div>
+              <div class="mm-defi-row"><span class="mm-defi-key">Raised</span><span class="mm-defi-val ok">${esc(raised)} sat (${pct}%)</span></div>
               <div class="mm-defi-row" style="gap:8px"><div class="mm-defi-bar-wrap"><div class="mm-defi-bar" style="width:${pct}%"></div></div></div>
               <div class="mm-defi-row"><span class="mm-defi-key">Deadline</span><span class="mm-defi-val ${expired?'err':''}">${_fmtDate(dl)} · ${_timeLeft(dl)}</span></div>
               ${expired && !funded ? `<div class="mm-defi-dl-warn">⏰ Deadline passed — pledgers can request refund</div>` : ''}
@@ -18024,8 +18024,8 @@
               <div class="mm-sh" style="margin-top:8px">Pledges on this flow (${pledges.length})</div>
               ${pledges.length ? `<div class="mm-defi-pledge-list">${pledges.map(p => `
                 <div class="mm-defi-pledge-row">
-                  <span class="mm-defi-pledge-addr">${(p.targetAddr||p.note||p.id).slice(0,20)}</span>
-                  <span class="mm-defi-pledge-amt">${p.cfSats||0} sat</span>
+                  <span class="mm-defi-pledge-addr">${esc((p.targetAddr||p.note||p.id).slice(0,20))}</span>
+                  <span class="mm-defi-pledge-amt">${esc(p.cfSats||0)} sat</span>
                   <span class="mm-defi-pledge-st">${p.cfStatus==='confirmed'?'⛓':p.cfStatus==='refunded'?'🔄':'⏳'}</span>
                 </div>`).join('')}</div>` : '<div style="font-size:10px;color:var(--c-text3);padding:4px 0">No pledge cards yet — add child pledge cards</div>'}
             </div>
@@ -18045,22 +18045,22 @@
             return `
             <div class="mm-defi-box">
               <div class="mm-defi-title">🤝 Pledge</div>
-              <div class="mm-defi-row"><span class="mm-defi-key">Amount</span><span class="mm-defi-val ok">${sats} sat</span></div>
-              <div class="mm-defi-row"><span class="mm-defi-key">Campaign</span><span class="mm-defi-val">${cfId.slice(0,12)||'not set'}</span></div>
+              <div class="mm-defi-row"><span class="mm-defi-key">Amount</span><span class="mm-defi-val ok">${esc(sats)} sat</span></div>
+              <div class="mm-defi-row"><span class="mm-defi-key">Campaign</span><span class="mm-defi-val">${esc(cfId.slice(0,12))||'not set'}</span></div>
               <div class="mm-defi-row"><span class="mm-defi-key">Status</span><span class="mm-defi-val ${status==='confirmed'?'ok':status==='refunded'?'warn':''}">
                 ${status==='confirmed'?'⛓ confirmed':status==='refunded'?'🔄 refunded':status==='pooled'?'📦 pooled':'⏳ pending'}
               </span></div>
-              ${txRef?.txid ? `<div class="mm-defi-row"><span class="mm-defi-key">TX</span><a class="mm-defi-val" id="cf-pledge-tx" href="#" style="color:#58a6ff;text-decoration:none">${txRef.txid.slice(0,16)}… ${txRef.status==='confirmed'?'⛓':'⏳'}</a></div>` : ''}
-              ${cfNode ? `<div class="mm-defi-row"><span class="mm-defi-key">Campaign</span><span class="mm-defi-val">${cfNode.title}</span></div>` : ''}
+              ${txRef?.txid ? `<div class="mm-defi-row"><span class="mm-defi-key">TX</span><a class="mm-defi-val" id="cf-pledge-tx" href="#" style="color:#58a6ff;text-decoration:none">${esc(txRef.txid.slice(0,16))}… ${txRef.status==='confirmed'?'⛓':'⏳'}</a></div>` : ''}
+              ${cfNode ? `<div class="mm-defi-row"><span class="mm-defi-key">Campaign</span><span class="mm-defi-val">${esc(cfNode.title)}</span></div>` : ''}
               ${expired && status !== 'refunded' ? `<div class="mm-defi-dl-warn">⏰ Campaign deadline passed — you can request refund</div>` : ''}
             </div>
             ${/* 2026-08-08 — the 1–19 cap is a RECORDS-engine rule (the pledge is an anchor sat, so the amount is symbolic). (archive §428) */''}
             ${(cfNode?.cfEngine === 'contract') ? `
             <div class="mm-sh">Pledge Amount (sat)</div>
-            <input class="mm-defi-inp" id="cf-pledge-sats" type="number" min="1" value="${sats||1000}" placeholder="e.g. 1000">
+            <input class="mm-defi-inp" id="cf-pledge-sats" type="number" min="1" value="${esc(sats||1000)}" placeholder="e.g. 1000">
             <div style="font-size:9px;color:var(--c-text3);margin-top:3px">🔒 Real <b>donate()</b> into ${esc(cfNode.cfContractName || 'CrowdfundStateful')} — the script holds it until the goal or the deadline.</div>` : `
             <div class="mm-sh">Pledge Amount (1–19 sat)</div>
-            <input class="mm-defi-inp" id="cf-pledge-sats" type="number" min="1" max="19" value="${sats||5}" placeholder="1-19">
+            <input class="mm-defi-inp" id="cf-pledge-sats" type="number" min="1" max="19" value="${esc(sats||5)}" placeholder="1-19">
             <div style="font-size:9px;color:var(--c-text3);margin-top:3px">📄 A CF_PLEDGE record with a 1-sat anchor — the amount is a stated intent, not funds held anywhere.</div>`}
             <div class="mm-sh" style="margin-top:5px">Campaign ID (cfId)</div>
             <input class="mm-defi-inp" id="cf-pledge-cfid" value="${esc(cfId)}" placeholder="cfId from crowdfund node">
@@ -18080,18 +18080,18 @@
             return `
             <div class="mm-defi-box">
               <div class="mm-defi-title">🎯 Milestone</div>
-              <div class="mm-defi-row"><span class="mm-defi-key">Status</span><span class="mm-defi-val ${status==='released'?'ok':passed?'warn':''}">${status==='released'?'✅ Released':passed?'✓ Vote passed':'⏳ '+status}</span></div>
-              <div class="mm-defi-row"><span class="mm-defi-key">Threshold</span><span class="mm-defi-val">${thresh}%</span></div>
-              <div class="mm-defi-row"><span class="mm-defi-key">Votes YES</span><span class="mm-defi-val ok">${yes}</span></div>
-              <div class="mm-defi-row"><span class="mm-defi-key">Votes NO</span><span class="mm-defi-val err">${no}</span></div>
-              <div class="mm-defi-row"><span class="mm-defi-key">Result</span><span class="mm-defi-val ${passed?'ok':'warn'}">${pct}% ${passed?'≥':'<'} ${thresh}% ${passed?'✅':'🔒'}</span></div>
+              <div class="mm-defi-row"><span class="mm-defi-key">Status</span><span class="mm-defi-val ${status==='released'?'ok':passed?'warn':''}">${status==='released'?'✅ Released':passed?'✓ Vote passed':'⏳ '+esc(status)}</span></div>
+              <div class="mm-defi-row"><span class="mm-defi-key">Threshold</span><span class="mm-defi-val">${esc(thresh)}%</span></div>
+              <div class="mm-defi-row"><span class="mm-defi-key">Votes YES</span><span class="mm-defi-val ok">${esc(yes)}</span></div>
+              <div class="mm-defi-row"><span class="mm-defi-key">Votes NO</span><span class="mm-defi-val err">${esc(no)}</span></div>
+              <div class="mm-defi-row"><span class="mm-defi-key">Result</span><span class="mm-defi-val ${passed?'ok':'warn'}">${pct}% ${passed?'≥':'<'} ${esc(thresh)}% ${passed?'✅':'🔒'}</span></div>
               <div class="mm-defi-row" style="gap:8px"><div class="mm-defi-bar-wrap"><div class="mm-defi-bar" style="width:${pct}%;background:${passed?'linear-gradient(90deg,#22c55e,#16a34a)':'linear-gradient(90deg,#f59e0b,#d97706)'}"></div></div></div>
             </div>
             <div class="mm-sh">Campaign ID (cfId)</div>
             <input class="mm-defi-inp" id="cf-ms-cfid" value="${esc(cfId)}" placeholder="cfId from crowdfund node">
             ${_cfPickRow('cf-ms-cfid')}
             <div class="mm-sh" style="margin-top:5px">Vote Threshold (%)</div>
-            <input class="mm-defi-inp" id="cf-ms-thresh" type="number" min="51" max="100" value="${thresh}">
+            <input class="mm-defi-inp" id="cf-ms-thresh" type="number" min="51" max="100" value="${esc(thresh)}">
             <div style="display:flex;gap:5px;margin-top:8px">
               <button class="mm-ab" id="cf-vote-yes" style="flex:1;border-color:rgba(34,197,94,.5);color:#22c55e">✅ Vote YES</button>
               <button class="mm-ab" id="cf-vote-no"  style="flex:1;border-color:rgba(248,113,113,.5);color:#f87171">❌ Vote NO</button>
@@ -18121,7 +18121,7 @@
           <label class="mm-lbl">Image</label>
           ${node.img ? `
           <div class="mm-img-edit">
-            <img src="${node.img}" id="mm-img-view" title="Click to view full size">
+            <img src="${esc(node.img)}" id="mm-img-view" title="Click to view full size">
             <div class="mm-img-acts">
               <button class="mm-ab" id="mm-img-attach">🖼 Replace</button>
               <button class="mm-ab del" id="mm-img-del">✕ Remove</button>
@@ -18339,7 +18339,7 @@
           <div class="mm-sh">Parent Relation</div>
           <div class="mm-xlrow">
             <span class="mm-xl-kind-dot" style="background:${CONN_COLOR[node.linkKind||'branch']||'#888'}"></span>
-            <span class="mm-xl-jump" data-nid="${node.parentId}" title="Jump to parent">↑ ${esc(getNode(brd, node.parentId)?.title || node.parentId)}</span>
+            <span class="mm-xl-jump" data-nid="${esc(node.parentId)}" title="Jump to parent">↑ ${esc(getNode(brd, node.parentId)?.title || node.parentId)}</span>
           </div>
           <div class="mm-fld">
             <label class="mm-lbl">Relation type</label>
@@ -18353,11 +18353,11 @@
           ${xlOut.length ? xlOut.map(l => `
             <div class="mm-xlrow">
               <span class="mm-xl-kind-dot" style="background:${CONN_COLOR[l.kind]||'#888'}"></span>
-              <span class="mm-xl-jump" data-nid="${l.toId}" title="Jump to node">→ ${esc(getNode(brd, l.toId)?.title || l.toId)}</span>
-              <select class="mm-sel mm-xl-kind-sel" data-lk="${l.id}">
+              <span class="mm-xl-jump" data-nid="${esc(l.toId)}" title="Jump to node">→ ${esc(getNode(brd, l.toId)?.title || l.toId)}</span>
+              <select class="mm-sel mm-xl-kind-sel" data-lk="${esc(l.id)}">
                 ${_crossKindsFor(l.kind).map(k => `<option value="${k}" title="${esc(KIND_DESC[k]||'')}" ${k===(l.kind||'references')?'selected':''}>${esc(_modeAtLeast('advanced') ? k.replace(/_/g, ' ') : (LINK_KIND_LABEL[k] || k))}</option>`).join('')}
               </select>
-              <span class="mm-xlr" data-lk="${l.id}" title="Delete link">✕</span>
+              <span class="mm-xlr" data-lk="${esc(l.id)}" title="Delete link">✕</span>
             </div>
             <div class="mm-xl-sem">${esc(KIND_DESC[l.kind || 'references'] || '')}</div>`).join('') : '<div style="font-size:11px;color:var(--c-text3);margin-bottom:7px">None</div>'}
 
@@ -18365,8 +18365,8 @@
           ${xlIn.length ? xlIn.map(l => `
             <div class="mm-xlrow" style="color:var(--c-text3)">
               <span class="mm-xl-kind-dot" style="background:${CONN_COLOR[l.kind]||'#888'}"></span>
-              <span class="mm-xl-jump" data-nid="${l.fromId}" title="Jump to source">← ${esc(getNode(brd, l.fromId)?.title || l.fromId)}</span>
-              <span style="opacity:.55;font-size:9px;margin-left:auto">${l.kind}</span>
+              <span class="mm-xl-jump" data-nid="${esc(l.fromId)}" title="Jump to source">← ${esc(getNode(brd, l.fromId)?.title || l.fromId)}</span>
+              <span style="opacity:.55;font-size:9px;margin-left:auto">${esc(l.kind)}</span>
             </div>
             <div class="mm-xl-sem">${esc(KIND_DESC[l.kind || 'references'] || '')}</div>`).join('') : '<div style="font-size:11px;color:var(--c-text3);margin-bottom:7px">None</div>'}
 
@@ -18376,7 +18376,7 @@
             <div style="font-size:9px;color:var(--c-text3);margin-bottom:4px">Tip: hover card → drag orange dot to connect visually</div>
             <select class="mm-sel" id="mm-xl-tgt" style="margin-bottom:4px">
               <option value="">— target card —</option>
-              ${others.map(n => `<option value="${n.id}">${esc(n.title)} (${n.type})</option>`).join('')}
+              ${others.map(n => `<option value="${esc(n.id)}">${esc(n.title)} (${esc(n.type)})</option>`).join('')}
             </select>
             <select class="mm-sel" id="mm-xl-kind">
               ${_crossKindsFor(null).map(k => `<option value="${k}" title="${esc(KIND_DESC[k]||'')}">${esc(_modeAtLeast('advanced') ? k.replace(/_/g, ' ') : (LINK_KIND_LABEL[k] || k))}</option>`).join('')}
@@ -18398,9 +18398,9 @@
               <span class="mm-edit-row-dot" style="background:${_addrColor(e.editorAddr)}"></span>
               <div style="flex:1;min-width:0">
                 <div style="font-weight:600;color:var(--c-text)">${window.__v3?.bc?.profiles?.chipHtml?.(e.editorAddr,{size:13}) || _shortAddr(e.editorAddr)}</div>
-                <div style="color:var(--c-text3);font-size:9px">${e.changeType||'updated'} · ${_timeAgo(e.ts)}</div>
+                <div style="color:var(--c-text3);font-size:9px">${esc(e.changeType||'updated')} · ${_timeAgo(e.ts)}</div>
               </div>
-              ${e.txid?`<a href="https://whatsonchain.com/tx/${e.txid}" target="_blank" style="color:rgba(96,165,250,.6);font-size:9px;flex-shrink:0">TX↗</a>`:'<span style="font-size:9px;color:var(--c-text3)">pending</span>'}
+              ${e.txid?`<a href="https://whatsonchain.com/tx/${esc(e.txid)}" target="_blank" style="color:rgba(96,165,250,.6);font-size:9px;flex-shrink:0">TX↗</a>`:'<span style="font-size:9px;color:var(--c-text3)">pending</span>'}
             </div>`).join('')}
           </div>`}
           <button id="mm-sync-edits-inline" style="margin-top:8px;width:100%;padding:5px;font-size:11px;background:var(--c-bg2);border:1px solid var(--c-border);color:var(--c-text2);border-radius:5px;cursor:pointer">⟳ Sync from Chain</button>
@@ -18452,10 +18452,10 @@
           <div style="font-size:10px;font-weight:700;text-transform:uppercase;color:var(--c-text3);letter-spacing:.05em;margin-bottom:5px">Active Grants</div>
           ${(brd.accessList||[]).filter(g=>g.scope&&g.scope.includes(node.id)).map(g=>`
             <div style="display:flex;align-items:center;gap:6px;font-size:11px;padding:4px 7px;background:var(--c-bg2);border-radius:5px;margin-bottom:3px">
-              <code style="flex:1;color:#60a5fa;font-size:10px">${(g.addr||'').slice(0,16)}…</code>
-              <span style="background:rgba(88,166,255,.1);color:#58a6ff;padding:1px 5px;border-radius:3px;font-size:9px">${(g.mode||'read').toUpperCase()}</span>
+              <code style="flex:1;color:#60a5fa;font-size:10px">${esc((g.addr||'').slice(0,16))}…</code>
+              <span style="background:rgba(88,166,255,.1);color:#58a6ff;padding:1px 5px;border-radius:3px;font-size:9px">${esc((g.mode||'read').toUpperCase())}</span>
               ${g.expiresAt?`<span style="font-size:9px;color:var(--c-text3)">until ${new Date(g.expiresAt*1000).toLocaleDateString()}</span>`:''}
-              <button data-revoke-addr="${g.addr}" data-revoke-scope="${g.scope||''}" style="font-size:10px;padding:1px 5px;background:rgba(248,81,73,.1);border:1px solid rgba(248,81,73,.3);color:#f85149;border-radius:3px;cursor:pointer">Revoke</button>
+              <button data-revoke-addr="${esc(g.addr)}" data-revoke-scope="${esc(g.scope||'')}" style="font-size:10px;padding:1px 5px;background:rgba(248,81,73,.1);border:1px solid rgba(248,81,73,.3);color:#f85149;border-radius:3px;cursor:pointer">Revoke</button>
             </div>`).join('')}
         </div>` : ''}
         ` : ''}
@@ -22427,7 +22427,7 @@
         <div class="mm-tp-cat" style="color:${PALETTE_GROUP_COLORS[cat] || '#64748b'}">${esc(cat)}</div>
         <div class="mm-tp-grid">
           ${byCat[cat].map(d => `
-            <div class="mm-type-item" draggable="${isMobile ? 'false' : 'true'}" data-type="${d.type}" title="${esc(d.desc || '')}">
+            <div class="mm-type-item" draggable="${isMobile ? 'false' : 'true'}" data-type="${esc(d.type)}" title="${esc(d.desc || '')}">
               <span class="mm-tp-ico">${d.icon}</span>
               <span class="mm-tp-lbl">${d.label}<small>${esc(d.desc || '')}</small></span>
             </div>`).join('')}
@@ -23434,7 +23434,7 @@
       <div style="border:1px solid var(--c-border,#30363d);border-radius:8px;margin:10px 0;overflow:hidden">
         <div style="padding:7px 10px;background:rgba(255,255,255,.03);display:flex;align-items:baseline;gap:8px">
           <b style="font-size:11px;color:var(--c-text,#e6edf3)">What this costs</b>
-          <span style="font-size:10px;color:var(--c-text3,#8b949e)">${facts.txCount} transaction(s) · estimates, not quotes</span>
+          <span style="font-size:10px;color:var(--c-text3,#8b949e)">${esc(facts.txCount)} transaction(s) · estimates, not quotes</span>
         </div>
         <table style="width:100%;border-collapse:collapse;font-size:11px">
           ${row('Miner fees', `${_satFmt(m.minerFeeLo)} – ${_satFmt(m.minerFeeHi)}`, 'One transaction per step. The range spans 1–3 funding inputs; your wallet decides which end you land on.')}
@@ -24011,7 +24011,7 @@
       <div style="background:var(--c-bg,#0d1117);border:1px solid var(--c-border,#30363d);border-radius:10px;padding:16px;width:640px;max-width:95vw;max-height:85vh;overflow-y:auto;position:relative">
         <button id="mm-cmp-close" style="position:absolute;top:10px;right:12px;background:none;border:none;color:var(--c-text3,#8b949e);font-size:16px;cursor:pointer">✕</button>
         <div style="font-weight:700;font-size:14px;margin-bottom:4px;color:#a78bfa;display:flex;align-items:center;gap:8px">
-          <span style="flex:1;min-width:0">Review &amp; Prepare — "${esc(rootNode.title || rootNode.id)}", ${preflight.facts.stepNodes} step${preflight.facts.stepNodes === 1 ? '' : 's'}</span>
+          <span style="flex:1;min-width:0">Review &amp; Prepare — "${esc(rootNode.title || rootNode.id)}", ${esc(preflight.facts.stepNodes)} step${preflight.facts.stepNodes === 1 ? '' : 's'}</span>
           ${(() => { const l = _lifecycleOf(brd, { errorCount: preview.errorCount });
             return `<span class="mm-life" role="status" style="--mm-life:${l.color};flex-shrink:0"
               aria-label="Flow status: ${esc(l.label)}. ${esc(l.why)}" title="${esc(l.why)}"><span aria-hidden="true">${l.ico}</span> ${esc(l.label)}</span>`; })()}
@@ -24085,7 +24085,7 @@
           </table>
         </div>
         <div style="font-size:11px;color:var(--c-text3,#8b949e);margin-bottom:10px">
-          Moves ${_satFmt(preflight.facts.money.transfers + preflight.facts.money.escrowFunding)}${preflight.facts.money.eitherOr ? ' (one outcome of the alternatives)' : ''} · ${preview.rows.length} record(s): invitations and routing are listed as rows of their own${preview.intentOnlyCount ? ` · ⚠ ${preview.intentOnlyCount} contract action(s) need a person` : ''}${preview.errorCount ? ` · ⚠ ${preview.errorCount} step(s) won't prepare — fix them first` : ''}${preview.headlessOnlyCount ? ` · <span style="color:#a78bfa">🛰 ${preview.headlessOnlyCount} routing/calculation step(s) need a runner</span>` : ''}
+          Moves ${_satFmt(preflight.facts.money.transfers + preflight.facts.money.escrowFunding)}${preflight.facts.money.eitherOr ? ' (one outcome of the alternatives)' : ''} · ${preview.rows.length} record(s): invitations and routing are listed as rows of their own${preview.intentOnlyCount ? ` · ⚠ ${preview.intentOnlyCount} contract action(s) need a person` : ''}${preview.errorCount ? ` · ⚠ ${preview.errorCount} step(s) won't prepare — fix them first` : ''}${preview.headlessOnlyCount ? ` · <span style="color:#a78bfa">🛰 ${esc(preview.headlessOnlyCount)} routing/calculation step(s) need a runner</span>` : ''}
           ${(() => {
             // FEE.2 — who-pays-what, not just your own lump. 'me' is what totalSats already meant (your outbox); other buckets are what EACH assigned actor will pay
             // when they execute their own step… Runner PRICE_SATS_RUN and escrow/subscription costs beyond per-step sats are still NOT folded in here (see FEE.2 gap

@@ -403,7 +403,7 @@
   }
 
   // A name tied to the certificate of an app belongs to whoever holds that NFT (core.js _foldDN): it is sold and given away only with it.
-  const _boundLine = d => d?.bound && /^[0-9a-f]{64}_\d{1,4}$/.test(d.bound.origin) ? `<div style="font-size:11px;color:var(--c-text2);margin-top:4px">Goes with the app: whoever holds <a href="/nft/i/${d.bound.origin}">its certificate</a> owns this name.</div>` : '';
+  const _boundLine = d => d?.bound && /^[0-9a-f]{64}_\d{1,4}$/.test(d.bound.origin) ? `<div style="font-size:11px;color:var(--c-text2);margin-top:4px">Goes with the app: whoever holds <a href="/nft/i/${esc(d.bound.origin)}">its certificate</a> owns this name.</div>` : '';
 
   /* ── Mine tab ────────────────────────────────────────────────────────────── */
   function _renderMine() {
@@ -656,7 +656,7 @@
         ${isMine && !expired && !rec.bound ? `<button class="v3dns-btn sec" onclick="window.__v3dns.showSellForm(${jsq(rec.name||_resolveInput)})">💸 Sell</button>` : ''}
         ${isMine && !rec.bound ? `<button class="v3dns-btn sec" onclick="window.__v3dns.showXferForm(${jsq(rec.name||_resolveInput)})">↗ Transfer</button>` : ''}
         <button class="v3dns-btn ghost" onclick="window.__v3dns.copyDnsLink(${jsq(rec.name||_resolveInput)})">🔗 Copy Link</button>
-        ${rec.txid ? `<button class="v3dns-btn ghost" onclick="window.open('https://whatsonchain.com/tx/${esc(rec.txid)}','_blank','noopener')">↗ WoC</button>` : ''}
+        ${rec.txid ? `<button class="v3dns-btn ghost" onclick="window.open(${jsq('https://whatsonchain.com/tx/' + (rec.txid))},'_blank','noopener')">↗ WoC</button>` : ''}
       </div>
       ${_renderEscrowStatus(rec, myAddr, isMine)}
       <div id="v3dns-inline-form"></div>

@@ -21,6 +21,9 @@
   let _chainStatus = ''; // ''|'syncing'|'saved'|'error'
 
   const bc     = () => _bc || window.__v3?.bc;
+  // Inside the code of an inline handler: onclick="f(${jsq(x)})", no quotes around it. esc() alone does not hold there: the browser turns &#39; back
+  // into ' before it runs the code, so a quote in somebody's record ran as code in the page that holds the wallet key (until 2026-12-31).
+  function jsq(v) { return esc(JSON.stringify(String(v ?? ''))); }
   const esc    = s => String(s??'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
   const myAddr = () => bc()?.identity?.getAddress?.() || bc()?.wallet?.getAddress?.() || '';
   // Scoped querySelector — never touches document directly
@@ -358,7 +361,7 @@
     const contacts=_loadContacts();
     const cards=contacts.map(c=>{
       const avatar=c.logo?`<img src="${esc(c.logo)}" onerror="this.style.display='none'" alt=""/>` :'👤';
-      return `<div class="v3ct-card" onclick="window.__v3ct?.viewContact('${esc(c.addr)}')">
+      return `<div class="v3ct-card" onclick="window.__v3ct?.viewContact(${jsq(c.addr)})">
         <div class="v3ct-avatar">${avatar}</div>
         <div class="v3ct-info">
           <div class="v3ct-name">${esc(c.name||'(unnamed)')}</div>
@@ -366,9 +369,9 @@
           ${c.notes?`<div class="v3ct-notes">${esc(c.notes)}</div>`:''}
         </div>
         <div class="v3ct-actions" onclick="event.stopPropagation()">
-          <button class="v3ct-btn pri"   onclick="window.__v3ct?.sendMsg('${esc(c.addr)}')">✉</button>
-          <button class="v3ct-btn ghost" onclick="window.__v3ct?.editContact('${esc(c.addr)}')">✎</button>
-          <button class="v3ct-btn danger" onclick="window.__v3ct?.removeContact('${esc(c.addr)}')">✕</button>
+          <button class="v3ct-btn pri"   onclick="window.__v3ct?.sendMsg(${jsq(c.addr)})">✉</button>
+          <button class="v3ct-btn ghost" onclick="window.__v3ct?.editContact(${jsq(c.addr)})">✎</button>
+          <button class="v3ct-btn danger" onclick="window.__v3ct?.removeContact(${jsq(c.addr)})">✕</button>
         </div>
       </div>`;
     }).join('');
@@ -449,7 +452,7 @@
     if(_mode==='new-group')  return _renderNewGroup();
     if(_mode==='view-group') return _renderGroupDetail(_detail);
     const groups=_loadGroups();
-    const cards=groups.map(g=>`<div class="v3ct-group-card" onclick="window.__v3ct?.viewGroup('${esc(g.id)}')">
+    const cards=groups.map(g=>`<div class="v3ct-group-card" onclick="window.__v3ct?.viewGroup(${jsq(g.id)})">
       <div class="v3ct-group-name">🗂 ${esc(g.name)}</div>
       <div class="v3ct-group-meta">
         <span class="v3ct-badge">${g.members?.length||0} members</span>
@@ -500,7 +503,7 @@
     const contacts=_loadContacts();
     const chips=(g.members||[]).map(addr=>{
       const c=contacts.find(x=>x.addr===addr);
-      return `<span class="v3ct-member-chip">${esc(c?.name||addr.slice(0,14)+'…')}<span class="v3ct-member-rm" onclick="window.__v3ct?.removeMember('${esc(g.id)}','${esc(addr)}')">✕</span></span>`;
+      return `<span class="v3ct-member-chip">${esc(c?.name||addr.slice(0,14)+'…')}<span class="v3ct-member-rm" onclick="window.__v3ct?.removeMember(${jsq(g.id)},${jsq(addr)})">✕</span></span>`;
     }).join('');
     const addOpts=contacts.filter(c=>!g.members?.includes(c.addr))
       .map(c=>`<option value="${esc(c.addr)}">${esc(c.name||c.addr.slice(0,18)+'…')}</option>`).join('');
@@ -513,12 +516,12 @@
       <div style="margin-bottom:12px">${chips||'<span style="font-size:12px;color:var(--c-text3)">No members yet</span>'}</div>
       ${addOpts?`<div style="display:flex;gap:6px;margin-bottom:12px">
         <select id="v3ct-grp-add-sel" class="v3ct-inp" style="flex:1">${addOpts}</select>
-        <button class="v3ct-btn sec" onclick="window.__v3ct?.addMember('${esc(g.id)}')">Add</button>
+        <button class="v3ct-btn sec" onclick="window.__v3ct?.addMember(${jsq(g.id)})">Add</button>
       </div>`:''}
       <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px">
-        <button class="v3ct-btn pri"    onclick="window.__v3ct?.bulkMsg('${esc(g.id)}')">✉ Message All</button>
-        <button class="v3ct-btn sec"    onclick="window.__v3ct?.bulkGrant('${esc(g.id)}')">🔓 EK Grant All</button>
-        <button class="v3ct-btn danger" onclick="window.__v3ct?.deleteGroup('${esc(g.id)}')">Delete Group</button>
+        <button class="v3ct-btn pri"    onclick="window.__v3ct?.bulkMsg(${jsq(g.id)})">✉ Message All</button>
+        <button class="v3ct-btn sec"    onclick="window.__v3ct?.bulkGrant(${jsq(g.id)})">🔓 EK Grant All</button>
+        <button class="v3ct-btn danger" onclick="window.__v3ct?.deleteGroup(${jsq(g.id)})">Delete Group</button>
       </div>
     </div>`;
   }
@@ -540,7 +543,7 @@
         <div class="v3ct-actions">
           ${already
             ?`<span style="font-size:10px;color:var(--c-green,#22c55e)">✓ Saved</span>`
-            :`<button class="v3ct-btn pri" onclick="window.__v3ct?.importContact('${esc(JSON.stringify({addr:p.addr||p.pfId,name:p.name,logo:p.logo||'',pfId:p.pfId||'',notes:p.skills||''}))}')" style="font-size:11px">+ Add</button>`}
+            :`<button class="v3ct-btn pri" onclick="window.__v3ct?.importContact(${jsq(JSON.stringify({addr:p.addr||p.pfId,name:p.name,logo:p.logo||'',pfId:p.pfId||'',notes:p.skills||''}))})" style="font-size:11px">+ Add</button>`}
         </div>
       </div>`;
     }).join('');

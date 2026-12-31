@@ -1122,13 +1122,13 @@
     c.innerHTML=`
     <p class="v3ra-lead">An agent watches the chain or the web for you and acts by itself. ${e ? '' : 'What should it do?'}</p>
     ${e ? `<div class="v3ra-says" style="margin-bottom:14px">Editing “${esc(e.name)}”. <button class="v3ra-btn v3ra-btn--ghost" style="padding:3px 10px" onclick="__v3ra_pick('')">Cancel</button></div>`
-        : `<div class="v3ra-tpls" role="group" aria-label="What the agent does">${TPLS.map(x=>`<button type="button" class="v3ra-tpl" aria-pressed="${x.id===_tpl}" onclick="__v3ra_pick('${x.id}')"><b>${x.ico} ${x.title}</b><span>${x.text}</span></button>`).join('')}</div>`}
+        : `<div class="v3ra-tpls" role="group" aria-label="What the agent does">${TPLS.map(x=>`<button type="button" class="v3ra-tpl" aria-pressed="${x.id===_tpl}" onclick="__v3ra_pick(${jsq(x.id)})"><b>${x.ico} ${x.title}</b><span>${x.text}</span></button>`).join('')}</div>`}
     <div class="v3ra-form">
       ${t && !e ? `<div class="v3ra-box">${_tplFields(t)}<div class="v3ra-says" id="v3ra-says"></div></div>` : ''}
       <div class="v3ra-row">
         ${_fld('Name', `<input id="v3ra-name" class="v3ra-input" placeholder="Task watcher" maxlength="60">`)}
         ${_fld('How often to check', `<select id="v3ra-interval" class="v3ra-select" onchange="__v3ra_when()">
-          ${AG_INTERVALS.map(i=>`<option value="${i.val}"${i.val===60?' selected':''}>${esc(i.label)}</option>`).join('')}<option value="at">at a set time</option></select>`)}
+          ${AG_INTERVALS.map(i=>`<option value="${esc(i.val)}"${i.val===60?' selected':''}>${esc(i.label)}</option>`).join('')}<option value="at">at a set time</option></select>`)}
       </div>
       <div class="v3ra-row" id="v3ra-at" hidden>
         ${_fld('Time', `<input id="v3ra-time" class="v3ra-input" type="time" value="09:00" onchange="__v3ra_b()">`, 'By the clock of this device. If the tab is closed at that time, it runs when you open it.')}
@@ -1427,7 +1427,7 @@ async function handler(event, sandbox) {
           <span>${a.approval==='auto'?'publishes by itself':'asks you first'}</span>
           <span>${a.txid?'on the chain':a.status==='queued'?'in the Outbox':'only in this browser'}</span>
           ${mode!=='browser'?`<span class="v3ra-pill">${mode==='server'?'server':'tab + server'}</span>`:''}
-          ${rt&&rt.stats.events?`<span>${rt.stats.events} seen · ${rt.stats.actions} done${rt.stats.errors?` · <span style="color:#f85149">${rt.stats.errors} failed</span>`:''}</span>`:''}
+          ${rt&&rt.stats.events?`<span>${esc(rt.stats.events)} seen · ${esc(rt.stats.actions)} done${rt.stats.errors?` · <span style="color:#f85149">${esc(rt.stats.errors)} failed</span>`:''}</span>`:''}
         </div>
         ${fail?`<div class="v3ra-err">${esc(fail)}</div>`:''}
         ${on&&lines.length?`<div class="v3ra-rt-log" style="font-size:12px">${lines.map(l=>`<div class="v3ra-rt-log-entry ${esc(l.level)}">${new Date(l.ts).toLocaleTimeString()} ${esc(l.msg)}</div>`).join('')}</div>`:''}
@@ -1475,7 +1475,7 @@ async function handler(event, sandbox) {
         ${m?.log?.length ? `<div class="v3ra-rt-log" style="max-height:32vh;font-size:12px">${m.log.map(l => `<div class="v3ra-rt-log-entry ${esc(l.level)}" style="overflow-wrap:anywhere">${new Date(l.ts).toLocaleString()} ${esc(l.msg)}</div>`).join('')}</div>` : ''}
         <div class="v3ra-actions">${m?.status === 'paused' ? btn('resume', 'Resume', 'primary') : btn('pause', 'Pause')}${btn('more', `Add ${p.days} days for ${p.sats} sats`)}</div>`, { resume: ctl('resume'), pause: ctl('pause'), more: pay });
       if (!c.ok) return show(hint(esc(cap(c.reason || 'The server cannot take this agent')) + '.') + `<div class="v3ra-actions">${btn('again', 'Ask again')}</div>`, { again: draw });
-      show(`<div style="font-size:14px;line-height:1.5"><b>${p.sats} sats for ${p.days} days.</b> It looks every 5 minutes and works with your browser closed. What it finds waits for you here and goes to your Telegram if you connect it.</div>
+      show(`<div style="font-size:14px;line-height:1.5"><b>${p.sats} sats for ${esc(p.days)} days.</b> It looks every 5 minutes and works with your browser closed. What it finds waits for you here and goes to your Telegram if you connect it.</div>
         ${hint('It never publishes or pays by itself there: bids and messages come to your Outbox for your click. Your keys stay with you. The money is not returned if you stop it earlier. This is a new service on one server, so pauses are possible.')}
         <div class="v3ra-actions">${btn('pay', `Pay ${p.sats} sats`, 'primary')}</div>`, { pay });
     };
@@ -1694,7 +1694,7 @@ async function handler(event, sandbox) {
         </div>
         <div class="v3ra-rt-stat-row">
           <span>${esc(h.kind)}</span><span>module: ${esc(h.module)}</span>
-          <span>⚡ ${h.events} events</span><span>since ${fmtSince(h.since)}</span><span>${chain}</span>
+          <span>⚡ ${esc(h.events)} events</span><span>since ${fmtSince(h.since)}</span><span>${chain}</span>
         </div>
         ${h.detail?`<div style="font-size:11px;color:#8b949e;margin-top:4px">${esc(h.detail)}</div>`:''}
         ${h.livenessAddr?`<div style="font-size:10px;font-family:monospace;color:#6b7280;margin-top:2px" title="liveness-coin address">⛓ ${esc(h.livenessAddr)}</div>`:''}
@@ -1723,10 +1723,10 @@ async function handler(event, sandbox) {
           <button class="v3ra-btn v3ra-btn--danger" style="font-size:10px;padding:2px 8px" onclick="__v3ra_toggleRuntime(${jsq(rt.agent.agId)})">Stop</button>
         </div>
         <div class="v3ra-rt-stat-row">
-          <span>⚡ ${rt.stats.events} events</span>
-          <span>✅ ${rt.stats.actions} actions</span>
-          ${rt.stats.errors?`<span style="color:#f85149">❌ ${rt.stats.errors} errors</span>`:''}
-          <span>⏱ ${rt.agent.interval}s poll</span>
+          <span>⚡ ${esc(rt.stats.events)} events</span>
+          <span>✅ ${esc(rt.stats.actions)} actions</span>
+          ${rt.stats.errors?`<span style="color:#f85149">❌ ${esc(rt.stats.errors)} errors</span>`:''}
+          <span>⏱ ${esc(rt.agent.interval)}s poll</span>
         </div>
         <div class="v3ra-rt-log" id="v3ra-rtlog-${esc(rt.agent.agId)}">
           ${rt.log.slice(0,12).map(e=>`<div class="v3ra-rt-log-entry ${esc(e.level)}">${new Date(e.ts).toLocaleTimeString()} ${esc(e.msg)}</div>`).join('')||'<div style="color:#6b7280">No events yet…</div>'}
@@ -1812,7 +1812,7 @@ async function handler(event, sandbox) {
             ${A.map(a=>`<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
               <span class="v3ra-pill ${a.status==='running'?'running':(a.status==='error'?'error':'')}">${esc(a.status)}</span>
               <span style="font-family:monospace">${esc(a.agId)}</span>
-              <span style="color:#6b7280">⚡${a.events} ✅${a.actions}${a.errors?' ❌'+a.errors:''}</span>
+              <span style="color:#6b7280">⚡${esc(a.events)} ✅${esc(a.actions)}${a.errors?' ❌'+esc(a.errors):''}</span>
               <a href="/e/${esc(a.agId)}" onclick="event.preventDefault();try{window.__v3?.bc?.util&&window.open('https://whatsonchain.com/address/'+window.__v3.bc.util.addressFromHashtag('#ag_'+${jsq(a.agId)}.slice(0,12)),'_blank')}catch(_){}" style="color:#58a6ff" title="AG_STATUS/AG_RESULT on-chain (#ag_ anchor)">⛓</a>
               ${isWif?`<button class="v3ra-btn v3ra-btn--ghost" style="font-size:9px;padding:1px 6px" title="AGENT_CTRL remove" onclick="__v3ra_runnerRemove(${jsq(s.id)},${jsq(a.agId)})">✕</button>`:''}
             </div>`).join('')}${ctl}</div>`
@@ -1830,14 +1830,14 @@ async function handler(event, sandbox) {
           // ANY service exposing /stats, same field core.js:2294 populates for
           // indexer recordCount — just not rendered here yet).
           const wstats=st.stats;
-          const wstatLine=wstats?` <span style="color:#6b7280;font-size:10px" title="broadcasts/errors this process lifetime · shared hourly broadcast budget left (anchors+notify+WF_RUN breadcrumbs all draw from it)">📡${wstats.broadcasts??0}${wstats.errors?' ❌'+wstats.errors:''} · ⏳${wstats.hourBudgetLeft??'?'}/h</span>`:'';
+          const wstatLine=wstats?` <span style="color:#6b7280;font-size:10px" title="broadcasts/errors this process lifetime · shared hourly broadcast budget left (anchors+notify+WF_RUN breadcrumbs all draw from it)">📡${esc(wstats.broadcasts??0)}${wstats.errors?' ❌'+esc(wstats.errors):''} · ⏳${esc(wstats.hourBudgetLeft??'?')}/h</span>`:'';
           // FEE.3 (product-round3-contracts-fees-docs-plan.md) — WF_PAY revenue,
           // same field name (revenueSats) an indexer's own /stats already uses
           // for its SUB-based revenue, so this card doesn't need its own
           // special case beyond "is this a priced runner". Only shown once a
           // payment has actually landed (revenueSats>0) — a free runner's card
           // stays exactly as it looked before this pass.
-          const wrevLine=wstats?.revenueSats?` <span style="color:#3fb950;font-size:10px" title="${wstats.wfPayCount||0} WF_PAY payment(s) verified against the chain — see recentWfPay in /stats for the raw log">💰${wstats.revenueSats} sat</span>`:'';
+          const wrevLine=wstats?.revenueSats?` <span style="color:#3fb950;font-size:10px" title="${esc(wstats.wfPayCount||0)} WF_PAY payment(s) verified against the chain — see recentWfPay in /stats for the raw log">💰${esc(wstats.revenueSats)} sat</span>`:'';
           const wctl=`<div style="margin-top:5px;display:flex;gap:6px;flex-wrap:wrap">
               ${isWif?`<button class="v3ra-btn v3ra-btn--ghost" style="font-size:10px;padding:2px 8px" title="WF_CTRL add — assign a published MM_WF workflow (wfId from MindMap's 🛰 publish)" onclick="__v3ra_wfAssign(${jsq(s.id)})">➕ Assign workflow</button>`:''}
             </div>`;
@@ -1854,7 +1854,7 @@ async function handler(event, sandbox) {
           const triggeredRunRow=(w,tr)=>`<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-left:14px">
               <span class="v3ra-pill ${WFST[tr.status]||''}">${esc(tr.status)}</span>
               <span style="font-family:monospace;font-size:10px" title="run ${esc(tr.runId)}${tr.triggerKey?' · trigger '+esc(tr.triggerKey):''}">🔁 ${esc(String(tr.runId).slice(0,16))}…</span>
-              <span style="color:#6b7280">step ${tr.stepIdx}</span>
+              <span style="color:#6b7280">step ${esc(tr.stepIdx)}</span>
               ${tr.lastError?`<span style="color:#f85149" title="${esc(tr.lastError)}">⚠</span>`:''}
               ${isWif&&tr.status==='running'?`<button class="v3ra-btn v3ra-btn--ghost" style="font-size:9px;padding:1px 6px" onclick="__v3ra_wfCtrl(${jsq(s.id)},'pause',${jsq(w.wfId)},${jsq(tr.runId)})">⏸</button>`:''}
               ${isWif&&tr.status==='paused'?`<button class="v3ra-btn v3ra-btn--ghost" style="font-size:9px;padding:1px 6px" onclick="__v3ra_wfCtrl(${jsq(s.id)},'resume',${jsq(w.wfId)},${jsq(tr.runId)})">▶</button>`:''}
@@ -1865,7 +1865,7 @@ async function handler(event, sandbox) {
             ${W.map(w=>`<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
               <span class="v3ra-pill ${WFST[w.status]||''}">${esc(w.status)}</span>
               <span style="font-family:monospace" title="board ${esc(w.boardId||'')}">${esc(w.wfId)}</span>
-              <span style="color:#6b7280">step ${w.stepIdx}/${w.steps}</span>
+              <span style="color:#6b7280">step ${esc(w.stepIdx)}/${esc(w.steps)}</span>
               ${w.lastError?`<span style="color:#f85149" title="${esc(w.lastError)}">⚠</span>`:''}
               ${w.boardId?`<a href="/mindmap/${esc(w.boardId)}" onclick="event.preventDefault();window.__v3?.nav?.('mindmap',[${jsq(w.boardId)}])" style="color:#58a6ff" title="Open the board's Run panel">🗺</a>`:''}
               ${isWif&&w.status==='running'?`<button class="v3ra-btn v3ra-btn--ghost" style="font-size:9px;padding:1px 6px" onclick="__v3ra_wfCtrl(${jsq(s.id)},'pause',${jsq(w.wfId)})">⏸</button>`:''}
@@ -1900,7 +1900,7 @@ async function handler(event, sandbox) {
     const now=Math.floor(Date.now()/1000), rev=subs.reduce((a,x)=>a+(x.paySats||0),0);
     box.innerHTML=subs.length?`<div style="margin-top:6px;font-size:11px;border-top:1px solid #21262d;padding-top:6px">
       <div style="color:#8b949e;margin-bottom:3px">${subs.length} subscriber(s) · ${rev} sat revenue</div>
-      ${subs.map(x=>`<div style="font-family:monospace;color:${x.expiresAt>now?'#3fb950':'#6b7280'}">${esc(String(x.subscriberAddr).slice(0,12))}… ${esc(x.tier)} ${x.expiresAt>now?'active':'expired'}${x.paySats?(' · '+x.paySats+'sat'):''}</div>`).join('')}</div>`
+      ${subs.map(x=>`<div style="font-family:monospace;color:${x.expiresAt>now?'#3fb950':'#6b7280'}">${esc(String(x.subscriberAddr).slice(0,12))}… ${esc(x.tier)} ${x.expiresAt>now?'active':'expired'}${x.paySats?(' · '+esc(x.paySats)+'sat'):''}</div>`).join('')}</div>`
       :'<div style="color:#6b7280;font-size:11px;margin-top:4px">No subscribers yet.</div>';
   };
   window.__v3ra_infraVerify = async function(id){
@@ -1935,7 +1935,7 @@ async function handler(event, sandbox) {
       + step(2, 'Send a little money for fees to the runner’s own address', p.workerAddr)
       + step(3, 'Put this into <code>infra/.env</code>. The key in it belongs to the runner only, not to your wallet; keep it private. <button class="v3ra-btn v3ra-btn--ghost" style="padding:3px 10px" data-copy>Copy</button>', env)
       + step(4, 'Start it', 'docker compose --profile agent-runner up -d agent-runner')
-      + step(5, 'To see it under Servers, register it', `ROLE=relay SERVICE_ID=${p.id} ANCHORS=svc:agent-runner PUBLIC_URL=https://<host> docker compose run --rm register`)
+      + step(5, 'To see it under Servers, register it', `ROLE=relay SERVICE_ID=${esc(p.id)} ANCHORS=svc:agent-runner PUBLIC_URL=https://<host> docker compose run --rm register`)
       + '<div class="v3ra-hint">AGENT_MODE=assisted: the server prepares drafts and you press Broadcast. The agent must be published on the chain first.</div>');
     dlg.querySelector('[data-copy]').onclick = async (ev) => { try { await navigator.clipboard.writeText(env); ev.target.textContent = 'Copied'; } catch { ev.target.textContent = 'Select and copy by hand'; } };
     await new Promise(r => { const t = setInterval(() => { if (!dlg.isConnected) { clearInterval(t); r(); } }, 200); });

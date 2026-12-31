@@ -244,7 +244,7 @@
             <div style="font-weight:700;font-size:14px;color:var(--c-text,#e2e8f0)">${meta.title||modName}${meta.version?' <span style="color:var(--c-text3);font-size:11px">v'+meta.version+'</span>':''}</div>
             <div style="font-size:10px;color:var(--c-text3)">${txid||'loaded from CDN'}</div>
           </div>
-          ${soulInfo ? `<button onclick="window.__v3_showSoul('${modName}')" style="background:rgba(124,58,237,.2);border:1px solid rgba(124,58,237,.5);color:#c4b5fd;border-radius:6px;padding:4px 12px;font-size:11px;cursor:pointer;font-family:sans-serif">📖 Soul</button>` : ''}
+          ${soulInfo ? `<button onclick="window.__v3_showSoul(${jsq(modName)})" style="background:rgba(124,58,237,.2);border:1px solid rgba(124,58,237,.5);color:#c4b5fd;border-radius:6px;padding:4px 12px;font-size:11px;cursor:pointer;font-family:sans-serif">📖 Soul</button>` : ''}
           <button onclick="document.getElementById('v3-source-modal').remove()" style="background:transparent;border:none;color:var(--c-text2);font-size:18px;cursor:pointer;padding:4px 8px">✕</button>
         </div>
 
@@ -273,7 +273,7 @@
           <div style="font-size:11px;color:var(--c-text3);font-weight:600;text-transform:uppercase;letter-spacing:.05em;margin-bottom:8px">Source Code</div>
           <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px">
             ${txid ? `
-              <button onclick="window.__v3_loadModuleSource('${modName}','${txid||''}')"
+              <button onclick="window.__v3_loadModuleSource(${jsq(modName)},${jsq(txid||'')})"
                 style="background:var(--c-accent);border:none;color:#000;font-weight:700;font-size:12px;border-radius:6px;padding:7px 16px;cursor:pointer;font-family:inherit">
                 📥 Load from Blockchain
               </button>
@@ -282,12 +282,12 @@
                 ↗ View on WoC
               </a>` : ''}
             ${!txid && (cfg.cdnUrl||meta.cdnUrl) ? `
-              <button onclick="window.__v3_loadModuleSourceCdn('${modName}','${cfg.cdnUrl||meta.cdnUrl||''}')"
+              <button onclick="window.__v3_loadModuleSourceCdn(${jsq(modName)},${jsq(cfg.cdnUrl||meta.cdnUrl||'')})"
                 style="background:var(--c-accent);border:none;color:#000;font-weight:700;font-size:12px;border-radius:6px;padding:7px 16px;cursor:pointer;font-family:inherit">
                 📥 Load from CDN
               </button>` : ''}
             ${!txid && !(cfg.cdnUrl||meta.cdnUrl) ? `
-              <button onclick="window.__v3_loadModuleSourceCdn('${modName}','/modules/${modName}.js')"
+              <button onclick="window.__v3_loadModuleSourceCdn(${jsq(modName)},'/modules/${modName}.js')"
                 style="background:var(--c-bg3);border:1px solid var(--c-border2);color:var(--c-text2);font-size:12px;border-radius:6px;padding:7px 16px;cursor:pointer;font-family:inherit">
                 📥 Try CDN fallback (/modules/${modName}.js)
               </button>` : ''}
@@ -399,7 +399,7 @@
           ${soulText ? `
           <!-- Full soul from meta.soul (embedded in module on blockchain) -->
           <div style="position:relative">
-            <button onclick="navigator.clipboard?.writeText?.(window.BitClawV2Modules?.['${modName}']?.meta?.soul||window.BitClawV2Modules?.['${modName.replace('-','_')}']?.meta?.soul||'');this.textContent='✓ Copied';setTimeout(()=>this.textContent='📋 Copy',1500)"
+            <button onclick="navigator.clipboard?.writeText?.(window.BitClawV2Modules?.[${jsq(modName)}]?.meta?.soul||window.BitClawV2Modules?.[${jsq(modName.replace('-','_'))}]?.meta?.soul||'');this.textContent='✓ Copied';setTimeout(()=>this.textContent='📋 Copy',1500)"
               style="position:absolute;top:6px;right:6px;background:rgba(124,58,237,.3);border:1px solid rgba(124,58,237,.5);color:#c4b5fd;border-radius:4px;padding:2px 8px;font-size:9px;cursor:pointer;font-family:inherit;z-index:1">📋 Copy</button>
             <pre id="soul-md-${modName}" style="background:rgba(10,10,20,.6);border:1px solid rgba(124,58,237,.2);border-radius:8px;padding:14px;font-size:11px;color:#c4b5fd;white-space:pre-wrap;word-break:break-word;line-height:1.65;margin:0;font-family:'JetBrains Mono','Fira Code',monospace;max-height:60vh;overflow-y:auto"></pre>
           </div>
@@ -445,7 +445,10 @@
   };
 
   /* ── HTML escape helper ─────────────────────────────────────────────────── */
-  function _escHtml(s) { return String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
+  // Inside the code of an inline handler: onclick="f(${jsq(x)})", no quotes around it. esc() alone does not hold there: the browser turns &#39; back
+  // into ' before it runs the code, so a quote in somebody's record ran as code in the page that holds the wallet key (until 2026-12-31).
+  function jsq(v) { return _escHtml(JSON.stringify(String(v ?? ''))); }
+  function _escHtml(s) { return String(s === 0 ? 0 : s || '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
   function _launchHref(txid) { return '/liquid_fast?tx=' + encodeURIComponent(txid); }
   const _marketCache = { at: 0, snapshot: null };
 
@@ -2533,7 +2536,7 @@
           <div style="font-size:32px;margin-bottom:16px">🔍</div>
           <div style="font-size:16px;font-weight:700;color:var(--c-text);margin-bottom:8px">${cleanName}</div>
           <div>DNS name not registered.</div>
-          <button onclick="__v3.nav('dns','${cleanName}')" style="margin-top:16px;padding:8px 16px;background:var(--c-accent);border:none;color:#000;font-weight:700;border-radius:6px;cursor:pointer">Register →</button>
+          <button onclick="__v3.nav('dns',${jsq(cleanName)})" style="margin-top:16px;padding:8px 16px;background:var(--c-accent);border:none;color:#000;font-weight:700;border-radius:6px;cursor:pointer">Register →</button>
         </div>`;
         return;
       }
@@ -2566,7 +2569,7 @@
       if (main) main.innerHTML = `<div style="padding:40px;text-align:center;color:var(--c-text3)">
         <div style="font-size:32px;margin-bottom:12px">⚠️</div>
         <div>Could not resolve <strong>${cleanName}</strong>: ${_escHtml(e.message)}</div>
-        <button onclick="__v3.nav('dns','${cleanName}')" style="margin-top:12px;padding:8px 16px;background:var(--c-bg2);border:1px solid var(--c-border);color:var(--c-text);border-radius:6px;cursor:pointer">DNS module</button>
+        <button onclick="__v3.nav('dns',${jsq(cleanName)})" style="margin-top:12px;padding:8px 16px;background:var(--c-bg2);border:1px solid var(--c-border);color:var(--c-text);border-radius:6px;cursor:pointer">DNS module</button>
       </div>`;
     }
   }
@@ -2582,7 +2585,7 @@
     el.innerHTML = custom.map(a => {
       const icon = _escHtml(a.icon || '📦');
       const pageId = 'app-' + a.id;
-      return `<button class="v3-sb-item" data-page="${pageId}" onclick="__v3.nav('${pageId}')" title="${_escHtml(a.name)}">`
+      return `<button class="v3-sb-item" data-page="${pageId}" onclick="__v3.nav(${jsq(pageId)})" title="${_escHtml(a.name)}">`
         + `<span class="ico">${icon}</span>${_escHtml(a.name.slice(0,14))}`
         + `</button>`;
     }).join('');
@@ -2611,8 +2614,8 @@
       const icon = _escHtml(a.icon || '📦');
       const nav = builtinPages.has(a.appId) ? a.appId : (installed.has(a.appId) ? 'app-' + a.appId : 'build-app');
       const dim = i >= 7 ? 'opacity:.7;' : '';
-      const kSats = a.totalSats ? ` title="${Number(a.totalSats).toLocaleString()} sats locked · ${a.boosters || 1} booster(s)"` : '';
-      return `<button class="v3-sb-item" style="${dim}" onclick="__v3.nav('${nav}')"${kSats}>`
+      const kSats = a.totalSats ? ` title="${Number(a.totalSats).toLocaleString()} sats locked · ${_escHtml(a.boosters || 1)} booster(s)"` : '';
+      return `<button class="v3-sb-item" style="${dim}" onclick="__v3.nav(${jsq(nav)})"${kSats}>`
         + `<span class="ico" style="font-size:12px;width:18px;text-align:center">${rank}</span>`
         + `<span style="margin-right:4px">${icon}</span>${_escHtml(String(a.name || a.appId).slice(0, 12))}</button>`;
     };
@@ -2865,9 +2868,9 @@
       banner.parentNode.insertBefore(el, banner.nextSibling);
     }
     const proDetail = State.get('mode') === 'pro' && (err.source || err.line)
-      ? ` <span style="font-family:monospace;opacity:.7">${_escHtml(err.source)}:${err.line}</span>` : '';
+      ? ` <span style="font-family:monospace;opacity:.7">${_escHtml(err.source)}:${_escHtml(err.line)}</span>` : '';
     const reloadBtn = Router.current === 'app-' + appId
-      ? `<button onclick="__v3.nav('app-${_escHtml(appId)}')" style="margin-left:auto;background:transparent;border:1px solid rgba(248,81,73,.4);color:#f85149;border-radius:5px;padding:2px 10px;font-size:10px;cursor:pointer;flex-shrink:0">↺ Reload app</button>`
+      ? `<button onclick="__v3.nav(${jsq('app-' + appId)})" style="margin-left:auto;background:transparent;border:1px solid rgba(248,81,73,.4);color:#f85149;border-radius:5px;padding:2px 10px;font-size:10px;cursor:pointer;flex-shrink:0">↺ Reload app</button>`
       : '';
     el.innerHTML = `<span>💥</span><span style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">App error: ${_escHtml(err.message)}${proDetail}</span>${reloadBtn}`;
   }
@@ -3559,7 +3562,7 @@
     return `__v3.nav('${m.page}'${m.params ? ', ' + m.params.map(x => `'${x}'`).join(', ') : ''})`;
   }
   function _sbRow(m) {
-    return `<button class="v3-sb-item" data-page="${m.key || m.page}" onclick="${_navCall(m)}"><span class="ico">${_ic(m.key || m.page, m.icon)}</span>${_escHtml(m.label)}${_sbBadge(m.badge)}</button>`;
+    return `<button class="v3-sb-item" data-page="${_escHtml(m.key || m.page)}" onclick="${_navCall(m)}"><span class="ico">${_ic(m.key || m.page, m.icon)}</span>${_escHtml(m.label)}${_sbBadge(m.badge)}</button>`;
   }
   function _renderSidebarNav() {
     return SIDEBAR_GROUPS.map(g => {
@@ -3585,9 +3588,9 @@
       const cls = 'v3-sb-section' + (isPinned ? ' v3-sb-pin' : '')
                 + (g.collapsible ? ' v3-sb-coll' + (_sbCollapsed[g.id] ? ' closed' : '') : '');
       const label = g.collapsible
-        ? `<button class="v3-sb-label v3-sb-labelbtn" data-sec="${g.id}" onclick="__v3.toggleSection('${g.id}')" aria-expanded="${!_sbCollapsed[g.id]}">${_escHtml(g.label)}<span class="cnt">${count}</span><span class="chev">${_ic('ui-chev')}</span></button>`
+        ? `<button class="v3-sb-label v3-sb-labelbtn" data-sec="${_escHtml(g.id)}" onclick="__v3.toggleSection(${jsq(g.id)})" aria-expanded="${!_sbCollapsed[g.id]}">${_escHtml(g.label)}<span class="cnt">${count}</span><span class="chev">${_ic('ui-chev')}</span></button>`
         : `<div class="v3-sb-label">${_escHtml(g.label)}</div>`;
-      return `<div class="${cls}" data-sec="${g.id}">${label}<div class="v3-sb-rows">${body}</div></div>`;
+      return `<div class="${cls}" data-sec="${_escHtml(g.id)}">${label}<div class="v3-sb-rows">${body}</div></div>`;
     }).join('')
     // Static handbook (deploy/help/index.html) and Bible reader (deploy/bible/,
     // built from ~/projects/NZ) — plain pages, not router modules, so they're
@@ -3873,7 +3876,7 @@
           // ("legacy") was removed 2026-07-04; there is deliberately NO
           // opt-out — sandboxMode in stored app records is ignored (records
           // live in localStorage and are not a trust boundary).
-          const displayTag = mainTxid ? mainTxid.slice(0, 12) + '…' : `${(mainChunks||[]).length} chunks`;
+          const displayTag = mainTxid ? _escHtml(mainTxid.slice(0, 12)) + '…' : `${(mainChunks||[]).length} chunks`;
           const permsTag = permissions.size ? ` May use: ${[...permissions].join(', ')}.` : '';
           main.innerHTML = `<div class="v3-app">
             <div id="v3-app-security-banner" style="display:flex;align-items:center;gap:8px;padding:6px 14px;background:#0f1a10;border-bottom:1px solid #16c78444;font-size:11px;color:#8fd6b4;flex-shrink:0">
@@ -3906,8 +3909,8 @@
           <div style="font-size:32px;margin-bottom:12px">${_escHtml(app.icon || '📦')}</div>
           <div style="font-weight:700;font-size:18px;margin-bottom:8px">${_escHtml(app.name)}</div>
           <div style="color:var(--c-red);font-size:13px;margin-bottom:16px">Failed to load app${loadError ? ': ' + _escHtml(loadError) : ''}</div>
-          <button onclick="__v3.nav('app-${appId}')" style="background:var(--c-accent);color:#000;font-weight:700;border:none;border-radius:8px;padding:10px 22px;cursor:pointer">Retry</button>
-          <div style="margin-top:12px"${guest ? ' hidden' : ''}><button onclick="__v3.uninstallApp('${appId}')" style="background:transparent;border:1px solid var(--c-border2);color:var(--c-text3);border-radius:6px;padding:5px 12px;font-size:12px;cursor:pointer">Uninstall</button></div>
+          <button onclick="__v3.nav(${jsq('app-' + appId)})" style="background:var(--c-accent);color:#000;font-weight:700;border:none;border-radius:8px;padding:10px 22px;cursor:pointer">Retry</button>
+          <div style="margin-top:12px"${guest ? ' hidden' : ''}><button onclick="__v3.uninstallApp(${jsq(appId)})" style="background:transparent;border:1px solid var(--c-border2);color:var(--c-text3);border-radius:6px;padding:5px 12px;font-size:12px;cursor:pointer">Uninstall</button></div>
         </div>`;
         _currentModule = null;
         return;
@@ -4706,7 +4709,7 @@
 
     // `ico` is ready-made markup: _ic() output (SVG, or an escaped emoji).
     const tile = (ico, nm, page, badge) =>
-      `<button class="v3-tile" onclick="__v3.nav('${page}')">
+      `<button class="v3-tile" onclick="__v3.nav(${jsq(page)})">
         <div class="v3-tile-em">${ico}</div>
         <div class="v3-tile-nm">${_escHtml(nm)}</div>
         ${badge ? `<div class="v3-tile-badge">${badge}</div>` : ''}
@@ -4740,7 +4743,7 @@
           const ago = h.broadcastedAt ? Math.round((Date.now() - h.broadcastedAt) / 1000) : 0;
           const agoStr = ago < 60 ? ago + 's' : ago < 3600 ? Math.round(ago / 60) + 'm' : ago < 86400 ? Math.round(ago / 3600) + 'h' : Math.round(ago / 86400) + 'd';
           const link = h.txid
-            ? `<a href="https://whatsonchain.com/tx/${_escHtml(h.txid)}" target="_blank" rel="noopener" style="font-family:monospace;font-size:10px;color:var(--c-blue);text-decoration:none;flex-shrink:0">${h.txid.slice(0, 10)}…</a>`
+            ? `<a href="https://whatsonchain.com/tx/${_escHtml(h.txid)}" target="_blank" rel="noopener" style="font-family:monospace;font-size:10px;color:var(--c-blue);text-decoration:none;flex-shrink:0">${_escHtml(h.txid.slice(0, 10))}…</a>`
             : `<span style="font-size:10px;color:var(--c-red);flex-shrink:0">${_escHtml(h.error || 'failed')}</span>`;
           return `<div class="v3-act-row">
             <span>${h.status === 'sent' ? '✅' : '❌'}</span>
@@ -4814,7 +4817,7 @@ ${groups.map(g => `
     // numbers. Counters are always shown (a zero is an answer), the non-zero
     // ones that want attention are highlighted.
     const stat = (n, label, page, params, hot) =>
-      `<button class="v3-dstat${n ? (hot ? ' hot' : '') : ' zero'}" onclick="__v3.nav('${page}'${params ? `, ['${params}']` : ''})">
+      `<button class="v3-dstat${n ? (hot ? ' hot' : '') : ' zero'}" onclick="__v3.nav(${jsq(page)}${params ? `, ['${params}']` : ''})">
         <span class="v">${n || 0}</span><span class="l">${label}</span>
       </button>`;
     const bal = State.get('balance');
@@ -4912,7 +4915,7 @@ ${foot}
       const box = document.getElementById('v3-home-sol');
       const cards = document.getElementById('v3-home-sol-cards');
       if (!box || !cards || !list.length) return;
-      cards.innerHTML = list.map(x => `<button class="v3-wscard" onclick="__v3.nav('solutions', '${_escHtml(x.id)}')">
+      cards.innerHTML = list.map(x => `<button class="v3-wscard" onclick="__v3.nav('solutions', ${jsq(x.id)})">
           <div class="we">${_escHtml(x.icon)}</div>
           <div class="wn">${_escHtml(x.title)}</div>
           <div class="wd">${_escHtml(x.oneLiner)}</div>
@@ -5063,16 +5066,16 @@ ${foot}
     el.innerHTML = `<div style="background:var(--c-bg);border:1px solid var(--c-border2);border-radius:12px;padding:24px;width:440px;max-width:94vw;box-shadow:0 8px 32px rgba(0,0,0,.5)">
       <div style="font-weight:700;font-size:15px;margin-bottom:14px">New Message</div>
       <div style="font-size:11px;color:var(--c-text3);margin-bottom:4px">To</div>
-      <div style="font-size:12px;font-family:monospace;background:var(--c-bg2);border:1px solid var(--c-border);border-radius:6px;padding:7px 10px;margin-bottom:12px;word-break:break-all;color:${recipientAddr?'var(--c-text)':'var(--c-red)'}">${recipientLabel}</div>
+      <div style="font-size:12px;font-family:monospace;background:var(--c-bg2);border:1px solid var(--c-border);border-radius:6px;padding:7px 10px;margin-bottom:12px;word-break:break-all;color:${recipientAddr?'var(--c-text)':'var(--c-red)'}">${_escHtml(recipientLabel)}</div>
       ${item ? `<div style="font-size:11px;color:var(--c-text3);margin-bottom:4px">Re</div>
-      <div style="font-size:12px;color:var(--c-text2);margin-bottom:12px">${(item.title||'').slice(0,60)}</div>` : ''}
+      <div style="font-size:12px;color:var(--c-text2);margin-bottom:12px">${_escHtml(String(item.title||'').slice(0,60))}</div>` : ''}
       <div style="font-size:11px;color:var(--c-text3);margin-bottom:4px">Message</div>
       <textarea id="v3-composer-body" rows="4" placeholder="Type your message…"
         style="width:100%;box-sizing:border-box;background:var(--c-bg2);border:1px solid var(--c-border);color:var(--c-text);border-radius:7px;padding:8px 10px;font-size:13px;outline:none;font-family:inherit;resize:vertical;margin-bottom:14px"></textarea>
       <div style="display:flex;gap:10px;justify-content:flex-end">
         <button onclick="document.getElementById('v3-composer-modal').style.display='none'"
           style="background:transparent;border:1px solid var(--c-border2);color:var(--c-text2);border-radius:7px;padding:7px 16px;cursor:pointer;font-size:13px">Cancel</button>
-        <button onclick="__v3.submitComposer('${recipientAddr||''}','${myAddr}')"
+        <button onclick="__v3.submitComposer(${jsq(recipientAddr||'')},${jsq(myAddr)})"
           style="background:var(--c-accent);border:none;color:#000;font-weight:700;border-radius:7px;padding:7px 18px;cursor:pointer;font-size:13px"${recipientAddr?'':' disabled'}>Queue →</button>
       </div>
     </div>`;
@@ -5127,7 +5130,7 @@ ${foot}
       <div style="display:flex;gap:10px;justify-content:flex-end">
         <button onclick="document.getElementById('v3-coord-modal').style.display='none'"
           style="background:transparent;border:1px solid var(--c-border2);color:var(--c-text2);border-radius:7px;padding:7px 16px;cursor:pointer;font-size:13px">Cancel</button>
-        <button onclick="__v3.submitCoordinationComposer('${_escHtml(targetAgentId)}')"
+        <button onclick="__v3.submitCoordinationComposer(${jsq(targetAgentId)})"
           style="background:var(--c-accent);border:none;color:#000;font-weight:700;border-radius:7px;padding:7px 18px;cursor:pointer;font-size:13px"${targetAgentId?'':' disabled'}>Queue →</button>
       </div>
     </div>`;
@@ -5382,7 +5385,7 @@ ${foot}
           const color = h.status === 'sent' ? 'var(--c-green)' : 'var(--c-red)';
           const icon  = h.status === 'sent' ? '✅' : '❌';
           const txLink = h.txid
-            ? `<a href="https://whatsonchain.com/tx/${_escHtml(h.txid)}" target="_blank" rel="noopener" style="font-family:monospace;font-size:9px;color:var(--c-blue);text-decoration:none">${h.txid.slice(0,14)}…</a>`
+            ? `<a href="https://whatsonchain.com/tx/${_escHtml(h.txid)}" target="_blank" rel="noopener" style="font-family:monospace;font-size:9px;color:var(--c-blue);text-decoration:none">${_escHtml(h.txid.slice(0,14))}…</a>`
             : `<span style="font-size:10px;color:var(--c-text3)">${_escHtml(h.error||'no txid')}</span>`;
           return `<div style="display:flex;align-items:flex-start;gap:8px;padding:7px 0;border-bottom:1px solid var(--c-border)">
             <span style="font-size:13px;margin-top:1px">${icon}</span>
@@ -5431,7 +5434,7 @@ ${foot}
         </div>
         <div style="display:flex;gap:8px;flex-wrap:wrap">
           <button id="v3-send-btn" onclick="__v3.sendPayment()" title="Pay any BSV address — queues the payment in your Outbox, where you review and broadcast it" style="background:var(--c-accent);border:none;color:#000;font-weight:700;border-radius:5px;padding:4px 13px;font-size:12px;cursor:pointer">💸 Send</button>
-          <button onclick="navigator.clipboard.writeText('${_escHtml(addr)}')" style="background:var(--c-bg3);border:1px solid var(--c-border2);color:var(--c-text2);border-radius:5px;padding:4px 11px;font-size:12px;cursor:pointer">Copy address</button>
+          <button onclick="navigator.clipboard.writeText(${jsq(addr)})" style="background:var(--c-bg3);border:1px solid var(--c-border2);color:var(--c-text2);border-radius:5px;padding:4px 11px;font-size:12px;cursor:pointer">Copy address</button>
           <button onclick="__v3.refreshBalance()" style="background:var(--c-bg3);border:1px solid var(--c-border2);color:var(--c-text2);border-radius:5px;padding:4px 11px;font-size:12px;cursor:pointer">↻ Refresh</button>
           <button onclick="__v3.disconnectWallet()" style="background:transparent;border:1px solid var(--c-border2);color:var(--c-text2);border-radius:5px;padding:4px 11px;font-size:12px;cursor:pointer">Disconnect</button>
         </div>
@@ -5595,7 +5598,7 @@ ${foot}
 
     body.innerHTML = `
       <div style="display:flex;gap:6px;margin-bottom:10px">
-        <span style="font-size:10px;font-weight:700;text-transform:uppercase;border-radius:4px;padding:2px 7px;background:rgba(247,147,26,.15);color:var(--c-accent)">${item.kind||'item'}</span>
+        <span style="font-size:10px;font-weight:700;text-transform:uppercase;border-radius:4px;padding:2px 7px;background:rgba(247,147,26,.15);color:var(--c-accent)">${_escHtml(item.kind||'item')}</span>
         ${item.budget?`<span style="font-size:12px;font-weight:700;color:var(--c-green)">${_escHtml(item.budget)}</span>`:''}
       </div>
       <div style="font-size:13px;color:var(--c-text2);margin-bottom:14px;line-height:1.5">${_escHtml(item.desc||'')}</div>
@@ -5644,7 +5647,7 @@ ${foot}
       <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:16px">
         ${launchTxid ? `<a href="${_escHtml(_launchHref(launchTxid))}" target="_blank" rel="noopener"
           style="background:var(--c-accent);border:none;color:#000;font-weight:700;border-radius:6px;padding:7px 16px;cursor:pointer;font-size:13px;text-decoration:none">Open App ↗</a>` : ''}
-        ${manifestTxid ? `<button onclick="window.open('https://whatsonchain.com/tx/${_escHtml(manifestTxid)}','_blank')"
+        ${manifestTxid ? `<button onclick="window.open(${jsq('https://whatsonchain.com/tx/' + (manifestTxid))},'_blank')"
           style="background:var(--c-bg3);border:1px solid var(--c-border2);color:var(--c-text2);border-radius:6px;padding:7px 14px;cursor:pointer;font-size:13px">View Manifest ↗</button>` : ''}
       </div>
       <div style="font-size:11px;font-weight:700;color:var(--c-text2);text-transform:uppercase;letter-spacing:.05em;margin-bottom:6px">Record Types</div>
@@ -5732,7 +5735,7 @@ ${foot}
     const sourceTxid = proof.source_txid || proof.source_ref || '';
     const created = proof.time ? new Date(proof.time).toLocaleString() : '—';
     const actionBtn = (label, txid) => txid
-      ? `<button onclick="window.open('https://whatsonchain.com/tx/${_escHtml(txid)}','_blank')"
+      ? `<button onclick="window.open(${jsq('https://whatsonchain.com/tx/' + (txid))},'_blank')"
           style="background:var(--c-bg3);border:1px solid var(--c-border2);color:var(--c-text2);border-radius:6px;padding:6px 12px;cursor:pointer;font-size:12px">${label} ↗</button>`
       : '';
     el.innerHTML = `
@@ -5781,7 +5784,7 @@ ${foot}
           </div>
         </div>
         <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px">
-          ${proof.task_id ? `<button onclick="__v3.openTaskDetail('${_escHtml(proof.task_id)}',{id:'${_escHtml(proof.task_id)}',title:'Task ${_escHtml(proof.task_id)}',task_id:'${_escHtml(proof.task_id)}'})"
+          ${proof.task_id ? `<button onclick="__v3.openTaskDetail(${jsq(proof.task_id)},{id:${jsq(proof.task_id)},title:${jsq('Task ' + proof.task_id)},task_id:${jsq(proof.task_id)}})"
               style="background:var(--c-accent);border:none;color:#000;font-weight:700;border-radius:6px;padding:6px 12px;cursor:pointer;font-size:12px">Open Task →</button>` : ''}
           ${actionBtn('Proof TX', proofTxid)}
           ${actionBtn('Payment TX', paymentTxid)}
@@ -5929,13 +5932,13 @@ ${foot}
             <span style="color:var(--c-text3)">requested action: ${_escHtml(d.requested_action || '—')}</span>
           </div>`).join('')}
           ${myAddr ? `<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px">
-            <button onclick="__v3.queueResolveDispute('${_escHtml(taskId)}','${_escHtml(openDisputes[0]?.id || '')}','request_revision')"
+            <button onclick="__v3.queueResolveDispute(${jsq(taskId)},${jsq(openDisputes[0]?.id || '')},'request_revision')"
               style="background:var(--c-accent);border:none;color:#000;font-weight:700;border-radius:5px;padding:4px 11px;cursor:pointer;font-size:11px">Request Revision</button>
-            <button onclick="__v3.queueResolveDispute('${_escHtml(taskId)}','${_escHtml(openDisputes[0]?.id || '')}','uphold_completion')"
+            <button onclick="__v3.queueResolveDispute(${jsq(taskId)},${jsq(openDisputes[0]?.id || '')},'uphold_completion')"
               style="background:var(--c-green);border:none;color:#000;font-weight:700;border-radius:5px;padding:4px 11px;cursor:pointer;font-size:11px">Uphold Completion</button>
-            <button onclick="__v3.queueResolveDispute('${_escHtml(taskId)}','${_escHtml(openDisputes[0]?.id || '')}','reject_completion')"
+            <button onclick="__v3.queueResolveDispute(${jsq(taskId)},${jsq(openDisputes[0]?.id || '')},'reject_completion')"
               style="background:transparent;border:1px solid var(--c-red);color:var(--c-red);border-radius:5px;padding:4px 11px;cursor:pointer;font-size:11px">Reject Completion</button>
-            <button onclick="__v3.queueResolveDispute('${_escHtml(taskId)}','${_escHtml(openDisputes[0]?.id || '')}','close_no_action')"
+            <button onclick="__v3.queueResolveDispute(${jsq(taskId)},${jsq(openDisputes[0]?.id || '')},'close_no_action')"
               style="background:var(--c-bg2);border:1px solid var(--c-border2);color:var(--c-text2);border-radius:5px;padding:4px 11px;cursor:pointer;font-size:11px">Close No Action</button>
           </div>` : ''}
         </div>`
@@ -6003,7 +6006,7 @@ ${foot}
       const sumText = p.summary ? p.summary.slice(0,70) : '(no summary)';
       return `<div style="background:var(--c-bg3);border-radius:6px;padding:8px 10px;margin-bottom:6px">
         <div style="font-size:11px;color:var(--c-text2);margin-bottom:6px"><span style="color:var(--c-accent);font-family:monospace">${_escHtml(agentLabel)}</span> · ${_escHtml(sumText)}</div>
-        ${myAddr ? `<button onclick="__v3.queueApproveProposal('${_escHtml(taskId)}','${_escHtml(p.txid)}','${_escHtml(p.agent_id)}')"
+        ${myAddr ? `<button onclick="__v3.queueApproveProposal(${jsq(taskId)},${jsq(p.txid)},${jsq(p.agent_id)})"
           style="background:var(--c-accent);border:none;color:#000;font-weight:700;border-radius:5px;padding:4px 12px;cursor:pointer;font-size:11px">Approve →</button>` : ''}
       </div>`;
     }).join('');
@@ -6014,11 +6017,11 @@ ${foot}
       return `<div style="background:var(--c-bg3);border-radius:6px;padding:8px 10px;margin-bottom:6px">
         <div style="font-size:11px;color:var(--c-text2);margin-bottom:6px">${_escHtml(sumText)}</div>
         ${canReview ? `<div style="display:flex;gap:6px;flex-wrap:wrap">
-          <button onclick="__v3.queueAcceptCompletion('${_escHtml(taskId)}','${_escHtml(s.txid)}')"
+          <button onclick="__v3.queueAcceptCompletion(${jsq(taskId)},${jsq(s.txid)})"
             style="background:var(--c-green);border:none;color:#000;font-weight:700;border-radius:5px;padding:4px 12px;cursor:pointer;font-size:11px">Accept</button>
-          <button onclick="__v3.openCompletionDecision('revision_requested','${_escHtml(taskId)}','${_escHtml(s.txid)}')"
+          <button onclick="__v3.openCompletionDecision('revision_requested',${jsq(taskId)},${jsq(s.txid)})"
             style="background:transparent;border:1px solid var(--c-accent);color:var(--c-accent);border-radius:5px;padding:4px 12px;cursor:pointer;font-size:11px">Request Revision</button>
-          <button onclick="__v3.openCompletionDecision('rejected','${_escHtml(taskId)}','${_escHtml(s.txid)}')"
+          <button onclick="__v3.openCompletionDecision('rejected',${jsq(taskId)},${jsq(s.txid)})"
             style="background:transparent;border:1px solid var(--c-red);color:var(--c-red);border-radius:5px;padding:4px 12px;cursor:pointer;font-size:11px">Reject</button>
         </div>` : ''}
       </div>`;
@@ -6057,9 +6060,9 @@ ${foot}
           ${txLink ? `link: <span style="font-family:monospace">${_escHtml(String(txLink).slice(0,16))}…</span>` : ''}
         </div>` : (txLink ? `<div style="font-size:10px;color:var(--c-text3);font-family:monospace;margin-bottom:6px">${_escHtml(String(txLink).slice(0,16))}…</div>` : '')}
         <div style="display:flex;gap:6px;flex-wrap:wrap">
-          <button onclick="__v3.openProofViewer('${_escHtml(String(key))}')"
+          <button onclick="__v3.openProofViewer(${jsq(String(key))})"
             style="background:var(--c-bg2);border:1px solid var(--c-border2);color:var(--c-text2);border-radius:5px;padding:4px 10px;cursor:pointer;font-size:11px">Inspect</button>
-          ${p.payment_txid ? `<button onclick="window.open('https://whatsonchain.com/tx/${_escHtml(p.payment_txid)}','_blank')"
+          ${p.payment_txid ? `<button onclick="window.open(${jsq('https://whatsonchain.com/tx/' + (p.payment_txid))},'_blank')"
             style="background:transparent;border:1px solid var(--c-border2);color:var(--c-text2);border-radius:5px;padding:4px 10px;cursor:pointer;font-size:11px">Payment ↗</button>` : ''}
         </div>
       </div>`;
@@ -6070,7 +6073,7 @@ ${foot}
       const responseTarget = c.from_agent || c.to_agent || '';
       const taskRef = c.task_id || taskId;
       const openReply = (msgType, summary, status = 'open') =>
-        `__v3.openCoordinationReply('${_escHtml(msgType)}','${_escHtml(responseTarget)}','${_escHtml(taskRef)}','${_escHtml(c.id || '')}','${_escHtml(summary)}','${_escHtml(status)}')`;
+        `__v3.openCoordinationReply(${[msgType, responseTarget, taskRef, c.id || '', summary, status].map(jsq).join(',')})`;
       const replyButtons = c.message_type === 'task_offer'
         ? `<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px">
              <button onclick="${openReply('task_accept', 'Accepting task offer.', 'accepted')}"
@@ -6144,7 +6147,7 @@ ${foot}
     // Open Dispute action
     const openDisputeSection = myAddr && !hasOpenDispute
       ? `<div style="margin-top:14px;padding-top:14px;border-top:1px solid var(--c-border)">
-          <button onclick="__v3.queueOpenDispute('${_escHtml(taskId)}')"
+          <button onclick="__v3.queueOpenDispute(${jsq(taskId)})"
             style="background:var(--c-bg2);border:1px solid var(--c-red);color:var(--c-red);border-radius:6px;padding:6px 16px;cursor:pointer;font-size:12px;font-weight:600">
             ⚖ Open Dispute
           </button>
@@ -6174,7 +6177,7 @@ ${foot}
           </div>
           ${payoutProof
             ? `<div style="display:flex;gap:8px;flex-wrap:wrap">
-                <button onclick="__v3.openProofViewer('${_escHtml(payoutProof.txid || payoutProof.id || '')}')"
+                <button onclick="__v3.openProofViewer(${jsq(payoutProof.txid || payoutProof.id || '')})"
                   style="background:var(--c-green);border:none;color:#000;font-weight:700;border-radius:5px;padding:5px 14px;cursor:pointer;font-size:11px">View Settlement Proof →</button>
               </div>`
             : (localPayoutProofDraft
@@ -6188,7 +6191,7 @@ ${foot}
                 <span style="font-size:11px;color:var(--c-text3);align-self:center">Pending settlement draft is already queued in Outbox.</span>
               </div>`
             : (myAddr && payoutAgentId && payoutAmount && completionApprovedForPayment
-                ? `<button onclick="__v3.queuePayoutIntent('${_escHtml(taskId)}','${_escHtml(payoutAgentId)}',${Math.max(1, payoutAmount)},'${_escHtml((latestSubmission && latestSubmission.txid) || '')}')"
+                ? `<button onclick="__v3.queuePayoutIntent(${jsq(taskId)},${jsq(payoutAgentId)},${Math.max(1, payoutAmount)},${jsq((latestSubmission && latestSubmission.txid) || '')})"
                   style="background:var(--c-accent);border:none;color:#000;font-weight:700;border-radius:5px;padding:5px 14px;cursor:pointer;font-size:11px">Queue Payout Review →</button>`
                 : `<div style="font-size:11px;color:var(--c-text3)">${latestCompletion && ['revision_requested','rejected'].includes(latestDecision) ? 'Settlement is unavailable while the submission is under revision or rejected.' : 'Recipient agent or amount not resolved yet.'}</div>`)))}
         </div>`
@@ -6471,8 +6474,8 @@ ${foot}
         const on  = p.id === active.id;
         const tag = p.builtin ? 'builtin' : (p.discovered ? 'on-chain' : 'custom');
         const rm  = (p.builtin || p.discovered) ? '' :
-          `<button onclick="__v3.netRemove('${L}','${p.id}')" title="Remove" style="background:transparent;border:1px solid var(--c-border2,#30363d);color:#f85149;border-radius:5px;font-size:10px;padding:2px 6px;cursor:pointer">✕</button>`;
-        const price = p.priceSatsDay ? ` · 💰 ${p.priceSatsDay} sat/d` : '';
+          `<button onclick="__v3.netRemove(${jsq(L)},${jsq(p.id)})" title="Remove" style="background:transparent;border:1px solid var(--c-border2,#30363d);color:#f85149;border-radius:5px;font-size:10px;padding:2px 6px;cursor:pointer">✕</button>`;
+        const price = p.priceSatsDay ? ` · 💰 ${_escHtml(p.priceSatsDay)} sat/d` : '';
         const geoTags = (p.anchors || []).filter(a => /^#geo_/i.test(a)).slice(0, 4);
         const geo = geoTags.length ? ` · 📍${_escHtml(geoTags.map(g => g.replace(/^#geo_/i, '')).join(','))}` : '';
         // Trust badge (bc.net trust cache): 🛡 verified · ❔ unverified · ⛔ failed verify
@@ -6485,33 +6488,33 @@ ${foot}
                 : `<span title="Unverified third-party indexer — data still checkable against chain (✓ to verify)" style="font-size:11px;opacity:.6">❔</span>`)
           : '';
         const sub = (L === 'index' && p.operatorAddr && p.svcId)
-          ? `<button onclick="event.preventDefault();__v3.netSubscribe('${p.svcId}','${p.operatorAddr}','${_escHtml(p.label||p.svcId)}','${p.id}')" title="Support this indexer — pay the operator for the priority tier${p.priceSatsDay?(' ('+p.priceSatsDay+' sat/day)'):''}" style="background:transparent;border:1px solid var(--c-border2,#30363d);color:#3fb950;border-radius:5px;font-size:10px;padding:2px 6px;cursor:pointer">💳</button>` : '';
+          ? `<button onclick="event.preventDefault();__v3.netSubscribe(${jsq(p.svcId)},${jsq(p.operatorAddr)},${jsq(p.label||p.svcId)},${jsq(p.id)})" title="Support this indexer — pay the operator for the priority tier${p.priceSatsDay?(' ('+_escHtml(p.priceSatsDay)+' sat/day)'):''}" style="background:transparent;border:1px solid var(--c-border2,#30363d);color:#3fb950;border-radius:5px;font-size:10px;padding:2px 6px;cursor:pointer">💳</button>` : '';
         const ver = (L === 'index' && (p.discovered || p.custom) && /^https?:/i.test(p.url || ''))
-          ? `<button onclick="event.preventDefault();__v3.netVerify('${L}','${p.id}')" title="SPV-verify sample txids from this indexer (verdict is remembered)" style="background:transparent;border:1px solid var(--c-border2,#30363d);color:#58a6ff;border-radius:5px;font-size:10px;padding:2px 6px;cursor:pointer">✓</button>` : '';
+          ? `<button onclick="event.preventDefault();__v3.netVerify(${jsq(L)},${jsq(p.id)})" title="SPV-verify sample txids from this indexer (verdict is remembered)" style="background:transparent;border:1px solid var(--c-border2,#30363d);color:#58a6ff;border-radius:5px;font-size:10px;padding:2px 6px;cursor:pointer">✓</button>` : '';
         const _isHttpIdx = L === 'index' && /^https?:/i.test(p.url || '');
         // Coverage/freshness card (plan B1) — filled async from /health by
         // _netFillCoverage() after render; degrades to the last snapshot's
         // self-describe. Only for real http index providers.
         const cov = _isHttpIdx
-          ? `<div id="v3-net-cov-${p.id}" style="font-size:10px;color:var(--c-text2,#8b949e);margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">…</div>` : '';
+          ? `<div id="v3-net-cov-${_escHtml(p.id)}" style="font-size:10px;color:var(--c-text2,#8b949e);margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">…</div>` : '';
         // 📌 pin this indexer for a specific kind (plan B2)
         const pin = _isHttpIdx
-          ? `<button onclick="event.preventDefault();__v3.netPinKind('${p.id}')" title="Use this indexer for a specific data kind (per-kind routing)" style="background:transparent;border:1px solid var(--c-border2,#30363d);color:#d29922;border-radius:5px;font-size:10px;padding:2px 6px;cursor:pointer">📌</button>` : '';
+          ? `<button onclick="event.preventDefault();__v3.netPinKind(${jsq(p.id)})" title="Use this indexer for a specific data kind (per-kind routing)" style="background:transparent;border:1px solid var(--c-border2,#30363d);color:#d29922;border-radius:5px;font-size:10px;padding:2px 6px;cursor:pointer">📌</button>` : '';
         // ➕📡 ask this indexer to watch a custom anchor — developer-facing paid-watch (plan D1)
         const watch = _isHttpIdx
-          ? `<button onclick="event.preventDefault();__v3.netWatchAnchor('${p.id}')" title="Ask this indexer to watch a custom anchor (your app's feed). Free or paid per the operator's tariff." style="background:transparent;border:1px solid var(--c-border2,#30363d);color:#3fb950;border-radius:5px;font-size:10px;padding:2px 6px;cursor:pointer">➕📡</button>` : '';
+          ? `<button onclick="event.preventDefault();__v3.netWatchAnchor(${jsq(p.id)})" title="Ask this indexer to watch a custom anchor (your app's feed). Free or paid per the operator's tariff." style="background:transparent;border:1px solid var(--c-border2,#30363d);color:#3fb950;border-radius:5px;font-size:10px;padding:2px 6px;cursor:pointer">➕📡</button>` : '';
         body += `<label style="display:flex;align-items:center;gap:8px;padding:6px 8px;border:1px solid ${on?'#3fb950':(t?.blacklisted?'#f85149':'var(--c-border2,#30363d)')};border-radius:7px;margin:4px 0;background:var(--c-bg2,#161b22);cursor:pointer${t?.blacklisted?';opacity:.75':''}">
-          <input type="radio" name="net-${L}" ${on?'checked':''} onclick="__v3.netSetPrimary('${L}','${p.id}')" style="cursor:pointer">
+          <input type="radio" name="net-${L}" ${on?'checked':''} onclick="__v3.netSetPrimary(${jsq(L)},${jsq(p.id)})" style="cursor:pointer">
           <div style="flex:1;min-width:0">
             <div style="font-size:12px;color:var(--c-text,#e6edf3);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${trust?trust+' ':''}${_escHtml(p.label||p.url)}</div>
             <div style="font-size:10px;color:var(--c-text3,#6b7280);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${_escHtml(p.url)} · ${tag}${p.operatorAddr?(' · '+_escHtml(p.operatorAddr.slice(0,10))+'…'):''}${price}${geo}</div>
             ${cov}
           </div>
-          <span id="v3-net-h-${p.id}" onclick="event.preventDefault();__v3.netHealth('${L}','${p.id}')" title="Health check" style="font-size:11px;min-width:30px;text-align:right;cursor:pointer">⚪</span>
+          <span id="v3-net-h-${_escHtml(p.id)}" onclick="event.preventDefault();__v3.netHealth(${jsq(L)},${jsq(p.id)})" title="Health check" style="font-size:11px;min-width:30px;text-align:right;cursor:pointer">⚪</span>
           ${ver}${pin}${watch}${sub}${rm}
         </label>`;
       }
-      body += `<button onclick="__v3.netAddCustom('${L}')" style="background:transparent;border:1px dashed var(--c-border2,#30363d);color:var(--c-text2,#8b949e);border-radius:6px;font-size:11px;padding:4px 10px;cursor:pointer;margin:2px 0">+ Add ${L} provider</button>`;
+      body += `<button onclick="__v3.netAddCustom(${jsq(L)})" style="background:transparent;border:1px dashed var(--c-border2,#30363d);color:var(--c-text2,#8b949e);border-radius:6px;font-size:11px;padding:4px 10px;cursor:pointer;margin:2px 0">+ Add ${L} provider</button>`;
     }
     /* named app services (workers by kind): mint quotes, content keys, token index, … */
     const svcAll = bc.net?.listServices ? bc.net.listServices() : {};
@@ -6526,23 +6529,23 @@ ${foot}
           const on  = !!(active && p.id === active.id);
           const tag = p.builtin ? (p.external ? 'builtin · external' : 'builtin') : (p.discovered ? 'on-chain' : 'custom');
           const rm  = (p.builtin || p.discovered) ? '' :
-            `<button onclick="__v3.netSvcRemove('${K}','${p.id}')" title="Remove" style="background:transparent;border:1px solid var(--c-border2,#30363d);color:#f85149;border-radius:5px;font-size:10px;padding:2px 6px;cursor:pointer">✕</button>`;
-          const svcPrice = p.priceSatsDay ? ` · 💰 ${p.priceSatsDay} sat/d` : '';
+            `<button onclick="__v3.netSvcRemove(${jsq(K)},${jsq(p.id)})" title="Remove" style="background:transparent;border:1px solid var(--c-border2,#30363d);color:#f85149;border-radius:5px;font-size:10px;padding:2px 6px;cursor:pointer">✕</button>`;
+          const svcPrice = p.priceSatsDay ? ` · 💰 ${_escHtml(p.priceSatsDay)} sat/d` : '';
           // Custom workers monetize through the SAME SUB records as indexers
           // (infra/lib/paid.mjs server-side) — 💳 works for any discovered svc.
           const svcSub = (p.operatorAddr && p.svcId)
-            ? `<button onclick="event.preventDefault();__v3.netSvcSubscribe('${K}','${p.id}')" title="Support this worker — pay the operator${p.priceSatsDay?(' ('+p.priceSatsDay+' sat/day)'):''}" style="background:transparent;border:1px solid var(--c-border2,#30363d);color:#3fb950;border-radius:5px;font-size:10px;padding:2px 6px;cursor:pointer">💳</button>` : '';
+            ? `<button onclick="event.preventDefault();__v3.netSvcSubscribe(${jsq(K)},${jsq(p.id)})" title="Support this worker — pay the operator${p.priceSatsDay?(' ('+_escHtml(p.priceSatsDay)+' sat/day)'):''}" style="background:transparent;border:1px solid var(--c-border2,#30363d);color:#3fb950;border-radius:5px;font-size:10px;padding:2px 6px;cursor:pointer">💳</button>` : '';
           body += `<label style="display:flex;align-items:center;gap:8px;padding:6px 8px;border:1px solid ${on?'#3fb950':'var(--c-border2,#30363d)'};border-radius:7px;margin:4px 0;background:var(--c-bg2,#161b22);cursor:pointer">
-            <input type="radio" name="net-svc-${K}" ${on?'checked':''} onclick="__v3.netSvcPrimary('${K}','${p.id}')" style="cursor:pointer">
+            <input type="radio" name="net-svc-${K}" ${on?'checked':''} onclick="__v3.netSvcPrimary(${jsq(K)},${jsq(p.id)})" style="cursor:pointer">
             <div style="flex:1;min-width:0">
               <div style="font-size:12px;color:var(--c-text,#e6edf3);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${_escHtml(p.label||p.url)}</div>
               <div style="font-size:10px;color:var(--c-text3,#6b7280);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${_escHtml(p.url)} · ${tag}${p.operatorAddr?(' · '+_escHtml(p.operatorAddr.slice(0,10))+'…'):''}${svcPrice}</div>
             </div>
-            <span id="v3-net-h-svc-${K}-${p.id}" onclick="event.preventDefault();__v3.netSvcHealth('${K}','${p.id}')" title="Health check" style="font-size:11px;min-width:30px;text-align:right;cursor:pointer">⚪</span>
+            <span id="v3-net-h-svc-${K}-${_escHtml(p.id)}" onclick="event.preventDefault();__v3.netSvcHealth(${jsq(K)},${jsq(p.id)})" title="Health check" style="font-size:11px;min-width:30px;text-align:right;cursor:pointer">⚪</span>
             ${svcSub}${rm}
           </label>`;
         }
-        body += `<button onclick="__v3.netSvcAdd('${K}')" style="background:transparent;border:1px dashed var(--c-border2,#30363d);color:var(--c-text2,#8b949e);border-radius:6px;font-size:11px;padding:4px 10px;cursor:pointer;margin:2px 0">+ Add ${K} endpoint</button>`;
+        body += `<button onclick="__v3.netSvcAdd(${jsq(K)})" style="background:transparent;border:1px dashed var(--c-border2,#30363d);color:var(--c-text2,#8b949e);border-radius:6px;font-size:11px;padding:4px 10px;cursor:pointer;margin:2px 0">+ Add ${K} endpoint</button>`;
       }
     }
     return `<div style="background:var(--c-bg,#0d1117);border:1px solid var(--c-border2,#30363d);border-radius:12px;max-width:560px;width:100%;max-height:86vh;overflow:auto;padding:18px 20px;box-shadow:0 12px 48px rgba(0,0,0,.6)">
@@ -6563,7 +6566,7 @@ ${foot}
           <div style="display:flex;gap:8px;align-items:center">
             <span style="flex:1">⚡ Light indexer (this tab is the server, zero hosting):</span>
             ${li.running
-              ? `<span style="color:#3fb950">● ${_escHtml(li.kind)} · ${li.items} rec · served ${li.served}</span>
+              ? `<span style="color:#3fb950">● ${_escHtml(li.kind)} · ${_escHtml(li.items)} rec · served ${_escHtml(li.served)}</span>
                  <button onclick="__v3.netLightStop()" style="background:transparent;border:1px solid var(--c-border2,#30363d);color:#f85149;border-radius:6px;font-size:11px;padding:4px 10px;cursor:pointer">■ Stop</button>`
               : `<button onclick="__v3.netLightStart()" style="background:transparent;border:1px solid var(--c-border2,#30363d);color:var(--c-text2,#8b949e);border-radius:6px;font-size:11px;padding:4px 10px;cursor:pointer">▶ Start</button>`}
           </div>
@@ -6677,7 +6680,7 @@ ${foot}
 
     function _renderTabs() {
       const t = $('v3ch-tabs'); if (!t) return;
-      t.innerHTML = _roomTags().map(x => '<button class="v3ch-tab' + (x.id === _tab ? ' on' : '') + '" onclick="window.__v3chat.switchTab(\'' + x.id + '\')">' + _escHtml(x.label) + '</button>').join('');
+      t.innerHTML = _roomTags().map(x => '<button class="v3ch-tab' + (x.id === _tab ? ' on' : '') + '" onclick="window.__v3chat.switchTab(' + jsq(x.id) + ')">' + _escHtml(x.label) + '</button>').join('');
     }
     function _renderBody(html) { const b = $('v3ch-body'); if (b) b.innerHTML = html; }
     function _renderMessages() {
@@ -6689,10 +6692,10 @@ ${foot}
     function _msgHTML(m) {
       const p = m.parsed || {};
       const mine = m.addr === myAddr();
-      const pinBtn = mine && bc.chat?.mine?.(m.eh) ? '<button class="v3ch-act" title="Pin on-chain (permanent)" onclick="window.__v3chat.pin(\'' + m.eh + '\')">📌 pin</button>' : '';
+      const pinBtn = mine && bc.chat?.mine?.(m.eh) ? '<button class="v3ch-act" title="Pin on-chain (permanent)" onclick="window.__v3chat.pin(' + jsq(m.eh) + ')">📌 pin</button>' : '';
       if (p.kind === 'bug') {
         return '<div class="v3ch-msg bug' + (mine ? ' mine' : '') + '">' +
-          '<div class="v3ch-meta"><span class="v3ch-sev ' + (p.sev || 'med') + '">' + _escHtml(p.sev || 'med') + '</span><span class="v3ch-who">' + _escHtml(nick(m.addr)) + '</span><span class="v3ch-time">' + hhmm(m.ts) + '</span></div>' +
+          '<div class="v3ch-meta"><span class="v3ch-sev ' + _escHtml(p.sev || 'med') + '">' + _escHtml(p.sev || 'med') + '</span><span class="v3ch-who">' + _escHtml(nick(m.addr)) + '</span><span class="v3ch-time">' + hhmm(m.ts) + '</span></div>' +
           '<div class="v3ch-text"><b>' + _escHtml(p.title || '') + '</b>' + (p.body ? '\n' + _escHtml(p.body) : '') + '</div>' +
           '<div class="v3ch-acts">' + pinBtn + '</div></div>';
       }
@@ -6700,7 +6703,7 @@ ${foot}
       return '<div class="v3ch-msg' + (mine ? ' mine' : '') + '">' + replyTo +
         '<div class="v3ch-meta"><span class="v3ch-who">' + _escHtml(nick(m.addr)) + '</span><span class="v3ch-time">' + hhmm(m.ts) + '</span></div>' +
         '<div class="v3ch-text">' + _escHtml(p.text || '') + '</div>' +
-        '<div class="v3ch-acts"><button class="v3ch-act" onclick="window.__v3chat.reply(\'' + m.eh + '\')">↳ reply</button>' + pinBtn + '</div></div>';
+        '<div class="v3ch-acts"><button class="v3ch-act" onclick="window.__v3chat.reply(' + jsq(m.eh) + ')">↳ reply</button>' + pinBtn + '</div></div>';
     }
 
     function _renderFooter() {
@@ -6879,7 +6882,7 @@ ${foot}
       try {
         const { code, mainTxid, mainChunks, permissions, price, name, icon, about } = await _fetchAppCode(mlTxid, previewAppId);
         if (seq !== _mountSeq) return;
-        const displayTag = mainTxid ? mainTxid.slice(0, 12) + '…' : `${(mainChunks || []).length} chunks`;
+        const displayTag = mainTxid ? _escHtml(mainTxid.slice(0, 12)) + '…' : `${(mainChunks || []).length} chunks`;
         const permsTag = permissions.size ? ` May use: ${[...permissions].join(', ')}.` : '';
         main.innerHTML = `<div class="v3-app">
           <div id="v3-app-security-banner" style="display:flex;align-items:center;gap:8px;padding:6px 14px;background:#0f1a10;border-bottom:1px solid #16c78444;font-size:11px;color:#8fd6b4;flex-shrink:0">
@@ -7672,7 +7675,7 @@ ${foot}
           await _autoCompleteWait(draft, matches);
           if (statusEl) statusEl.innerHTML = `<span style="color:#22c55e">✅ ${matches.length} matching record(s) found — step completed, next step unblocked.</span>`;
         } else {
-          if (statusEl) statusEl.innerHTML = `<span style="color:var(--c-accent)">⏳ No ${cond.recordType||'matching'} records yet at this address.</span>`;
+          if (statusEl) statusEl.innerHTML = `<span style="color:var(--c-accent)">⏳ No ${_escHtml(cond.recordType||'matching')} records yet at this address.</span>`;
         }
       } catch (e) {
         if (statusEl) statusEl.innerHTML = `<span style="color:#f87171">Error: ${_escHtml(e.message)}</span>`;
@@ -11362,7 +11365,7 @@ ${foot}
 
     // Sequence info badge
     const seqBadge = (item.seqTotal > 1)
-      ? `<span style="font-size:9px;padding:1px 5px;border-radius:8px;background:rgba(59,130,246,.12);color:#60a5fa;border:1px solid rgba(59,130,246,.25);margin-left:4px;flex-shrink:0">step ${item.seqStep||'?'}/${item.seqTotal}</span>`
+      ? `<span style="font-size:9px;padding:1px 5px;border-radius:8px;background:rgba(59,130,246,.12);color:#60a5fa;border:1px solid rgba(59,130,246,.25);margin-left:4px;flex-shrink:0">step ${_escHtml(item.seqStep||'?')}/${_escHtml(item.seqTotal)}</span>`
       : '';
 
     // Wait condition info
@@ -11409,7 +11412,7 @@ ${foot}
     // MindMap-specific: navigate to board and select it
     const boardId = item.meta?.boardId;
     const mmNavBtn = (item.source === 'v3-mindmap' && boardId)
-      ? `<button class="v3-ftc-btn" style="background:rgba(247,147,26,.15);border:1px solid rgba(247,147,26,.3);color:var(--c-accent)" onclick="event.stopPropagation();__v3._openMindmapBoard('${_ftEsc(boardId)}')">🗺 Open Board</button>`
+      ? `<button class="v3-ftc-btn" style="background:rgba(247,147,26,.15);border:1px solid rgba(247,147,26,.3);color:var(--c-accent)" onclick="event.stopPropagation();__v3._openMindmapBoard(${jsq(boardId)})">🗺 Open Board</button>`
       : '';
 
     const actionBtns = [
@@ -11991,7 +11994,7 @@ ${foot}
         const color = h.status === 'sent' ? 'var(--c-green)' : 'var(--c-red)';
         const icon = h.status === 'sent' ? '✅' : '❌';
         const txLink = h.txid
-          ? `<a href="https://whatsonchain.com/tx/${_escHtml(h.txid)}" target="_blank" rel="noopener" style="font-family:monospace;font-size:9px;color:var(--c-blue);text-decoration:none">${h.txid.slice(0, 14)}…</a>`
+          ? `<a href="https://whatsonchain.com/tx/${_escHtml(h.txid)}" target="_blank" rel="noopener" style="font-family:monospace;font-size:9px;color:var(--c-blue);text-decoration:none">${_escHtml(h.txid.slice(0, 14))}…</a>`
           : `<span style="font-size:10px;color:var(--c-text3)">${_escHtml(h.error || 'no txid')}</span>`;
         return `<div style="display:flex;align-items:flex-start;gap:8px;padding:7px 0;border-bottom:1px solid var(--c-border)">
           <span style="font-size:13px;margin-top:1px">${icon}</span>

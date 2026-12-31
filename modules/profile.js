@@ -32,6 +32,9 @@
   /* ── Helpers ────────────────────────────────────────────────────────────── */
   const bc  = () => _bc || window.__v3?.bc;
   const $   = id => _root?.querySelector('#' + id);
+  // Inside the code of an inline handler: onclick="f(${jsq(x)})", no quotes around it. esc() alone does not hold there: the browser turns &#39; back
+  // into ' before it runs the code, so a quote in somebody's record ran as code in the page that holds the wallet key (until 2026-12-31).
+  function jsq(v) { return esc(JSON.stringify(String(v ?? ''))); }
   const esc = s  => String(s ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
   const ago = ms => { const s = Math.floor((Date.now() - ms) / 1000); if (s < 60) return s + 's ago'; if (s < 3600) return Math.floor(s/60) + 'm ago'; if (s < 86400) return Math.floor(s/3600) + 'h ago'; return Math.floor(s/86400) + 'd ago'; };
 
@@ -383,7 +386,7 @@
       const avatarContent = p.logo
         ? (_isLogoHex(p.logo) ? _logoImgTag(p.logo, 44) : `<img src="${esc(p.logo)}" onerror="this.style.display='none'" alt="" style="width:44px;height:44px;object-fit:cover"/>`)
         : (p.type === 'business' ? '🏢' : p.type === 'agent' ? '🤖' : '👤');
-      return `<div class="v3pf-card ${isActive?'active':''}" onclick="window.__v3pf.viewOwn('${esc(p.pfId)}')">
+      return `<div class="v3pf-card ${isActive?'active':''}" onclick="window.__v3pf.viewOwn(${jsq(p.pfId)})">
         <div class="v3pf-avatar">${avatarContent}</div>
         <div class="v3pf-info">
           <div class="v3pf-name">${esc(p.name || '(unnamed)')}
@@ -392,15 +395,15 @@
           <div class="v3pf-meta">
             <span>${esc(p.type || 'person')}</span>
             ${p.geo ? `<span>📍 ${esc(p.geo)}</span>` : ''}
-            ${p.reward ? `<span>💰 ${p.reward} sats</span>` : ''}
+            ${p.reward ? `<span>💰 ${esc(p.reward)} sats</span>` : ''}
           </div>
           ${p.skills ? `<div class="v3pf-skills">Skills: ${esc(p.skills)}</div>` : ''}
         </div>
         <div class="v3pf-actions" onclick="event.stopPropagation()">
-          ${!isActive ? `<button class="v3pf-btn ghost" onclick="window.__v3pf.setActive('${esc(p.pfId)}')">Set active</button>` : ''}
-          <button class="v3pf-btn sec" onclick="window.__v3pf.edit('${esc(p.pfId)}')">Edit</button>
-          <button class="v3pf-btn ghost" onclick="window.__v3pf.wallet('${esc(p.pfId)}')" title="Per-profile sub-wallet: an isolated balance funded from your master wallet (used e.g. as a poker bankroll).">👛 Wallet</button>
-          ${p.txid ? `<button class="v3pf-btn ghost" onclick="window.__v3pf.copyLink('${esc(p.pfId)}')">🔗</button>` : ''}
+          ${!isActive ? `<button class="v3pf-btn ghost" onclick="window.__v3pf.setActive(${jsq(p.pfId)})">Set active</button>` : ''}
+          <button class="v3pf-btn sec" onclick="window.__v3pf.edit(${jsq(p.pfId)})">Edit</button>
+          <button class="v3pf-btn ghost" onclick="window.__v3pf.wallet(${jsq(p.pfId)})" title="Per-profile sub-wallet: an isolated balance funded from your master wallet (used e.g. as a poker bankroll).">👛 Wallet</button>
+          ${p.txid ? `<button class="v3pf-btn ghost" onclick="window.__v3pf.copyLink(${jsq(p.pfId)})">🔗</button>` : ''}
         </div>
         <div class="v3pf-wallet" id="v3pf-wallet-${esc(p.pfId)}" style="display:none;flex-basis:100%;margin-top:8px"></div>
       </div>`;
@@ -462,12 +465,12 @@
       <div class="v3pf-row">
         <div class="v3pf-field">
           <label class="v3pf-label">Reward (sats)</label>
-          <input id="v3pf-reward" class="v3pf-inp" type="number" value="${p.reward||0}" placeholder="0"/>
+          <input id="v3pf-reward" class="v3pf-inp" type="number" value="${esc(p.reward||0)}" placeholder="0"/>
           <div class="v3pf-hint">Attention payment for contact</div>
         </div>
         <div class="v3pf-field">
           <label class="v3pf-label">TTL (hours)</label>
-          <input id="v3pf-ttl" class="v3pf-inp" type="number" value="${p.ttl||720}" placeholder="720"/>
+          <input id="v3pf-ttl" class="v3pf-inp" type="number" value="${esc(p.ttl||720)}" placeholder="720"/>
         </div>
       </div>
 
@@ -529,20 +532,20 @@
       const browseAvatarContent = p.logo
         ? (_isLogoHex(p.logo) ? _logoImgTag(p.logo, 44) : `<img src="${esc(p.logo)}" onerror="this.style.display='none'" alt="" style="width:44px;height:44px;object-fit:cover"/>`)
         : (p.type === 'business' ? '🏢' : p.type === 'agent' ? '🤖' : '👤');
-      return `<div class="v3pf-card" onclick="window.__v3pf.viewPublic(${JSON.stringify(JSON.stringify(p))})">
+      return `<div class="v3pf-card" onclick="window.__v3pf.viewPublic(${jsq(JSON.stringify(p))})">
         <div class="v3pf-avatar">${browseAvatarContent}</div>
         <div class="v3pf-info">
           <div class="v3pf-name">${esc(p.name || '(unnamed)')}</div>
           <div class="v3pf-meta">
             <span class="v3pf-badge">${esc(p.type||'person')}</span>
             ${p.geo ? `<span>📍 ${esc(p.geo)}</span>` : ''}
-            ${p.reward ? `<span>💰 ${p.reward} sats</span>` : ''}
+            ${p.reward ? `<span>💰 ${esc(p.reward)} sats</span>` : ''}
             ${p.time ? `<span>${ago(p.time*1000)}</span>` : ''}
           </div>
           ${p.skills ? `<div class="v3pf-skills">${esc(p.skills)}</div>` : ''}
         </div>
         <div class="v3pf-actions" onclick="event.stopPropagation()">
-          ${p.addr ? `<button class="v3pf-btn ghost" onclick="window.__v3pf.sendMsg('${esc(p.addr)}')">✉ BT</button>` : ''}
+          ${p.addr ? `<button class="v3pf-btn ghost" onclick="window.__v3pf.sendMsg(${jsq(p.addr)})">✉ BT</button>` : ''}
         </div>
       </div>`;
     }).join('');
@@ -611,7 +614,7 @@
           <div class="v3pf-meta" style="margin-top:4px">
             <span class="v3pf-badge">${esc(p.type||'person')}</span>
             ${p.geo ? `<span>📍 ${esc(p.geo)}</span>` : ''}
-            ${p.reward ? `<span class="v3pf-badge orange">💰 ${p.reward} sats</span>` : ''}
+            ${p.reward ? `<span class="v3pf-badge orange">💰 ${esc(p.reward)} sats</span>` : ''}
           </div>
         </div>
       </div>
@@ -628,8 +631,8 @@
       ${_reputationBadges()}
 
       <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:14px">
-        ${p.addr ? `<button class="v3pf-btn pri" onclick="window.__v3pf.sendMsg('${esc(p.addr)}')">✉ Send Message</button>` : ''}
-        ${p.txid ? `<button class="v3pf-btn ghost" onclick="window.open('https://whatsonchain.com/tx/${esc(p.txid)}','_blank','noopener')">↗ WoC</button>` : ''}
+        ${p.addr ? `<button class="v3pf-btn pri" onclick="window.__v3pf.sendMsg(${jsq(p.addr)})">✉ Send Message</button>` : ''}
+        ${p.txid ? `<button class="v3pf-btn ghost" onclick="window.open(${jsq('https://whatsonchain.com/tx/' + (p.txid))},'_blank','noopener')">↗ WoC</button>` : ''}
         <button class="v3pf-btn ghost" id="v3pf-copy-link" onclick="window.__v3pf.copyProfileLink()">🔗 Copy Link</button>
       </div>
       <div id="v3pf-copy-status" style="font-size:11px;color:var(--c-green);margin-top:6px;height:16px"></div>
@@ -694,13 +697,13 @@
         box.innerHTML = `<div style="border:1px solid var(--c-border,#30363d);border-radius:8px;padding:10px;background:var(--c-bg2,#161b22)">
           <div class="v3pf-meta" style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:6px">
             <span>👛 <b>Profile sub-wallet</b></span>
-            <span style="color:#ffd76e;font-weight:700">${bal.sats} sat <span class="v3pf-meta" style="font-weight:400">(${bal.utxos} utxo)</span></span>
+            <span style="color:#ffd76e;font-weight:700">${bal.sats} sat <span class="v3pf-meta" style="font-weight:400">(${esc(bal.utxos)} utxo)</span></span>
           </div>
           <div class="v3pf-meta" style="margin:4px 0 8px;word-break:break-all"><code style="font-size:11px">${esc(bal.address)}</code></div>
           <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
             <input id="v3pf-w-amt-${esc(pfId)}" type="number" placeholder="sats" min="546" style="width:90px;background:var(--c-bg3,#0b1117);border:1px solid var(--c-border,#30363d);color:inherit;padding:4px 6px;border-radius:4px;font-size:12px">
-            <button class="v3pf-btn pri" onclick="window.__v3pf.fundWallet('${esc(pfId)}')">⬇ Fund from master</button>
-            <button class="v3pf-btn sec" onclick="window.__v3pf.withdrawWallet('${esc(pfId)}')">⬆ Withdraw to master</button>
+            <button class="v3pf-btn pri" onclick="window.__v3pf.fundWallet(${jsq(pfId)})">⬇ Fund from master</button>
+            <button class="v3pf-btn sec" onclick="window.__v3pf.withdrawWallet(${jsq(pfId)})">⬆ Withdraw to master</button>
             <span id="v3pf-w-status-${esc(pfId)}" class="v3pf-meta"></span>
           </div>
           <div class="v3pf-meta" style="font-size:11px;margin-top:6px;color:var(--c-text3,#8b949e)">Isolated balance for this profile (HD child of your master key). Poker can route stakes through it.</div>

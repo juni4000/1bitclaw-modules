@@ -1062,7 +1062,7 @@
         }).join('')}</tbody>
       </table>
       <div style="border:1px solid ${m.coverage.untestedIrreversible.length ? '#f85149' : 'var(--c-border,#30363d)'};border-radius:8px;padding:10px;background:var(--c-bg2,#161b22)">
-        <div style="font-size:11px;font-weight:700;color:var(--c-text,#e6edf3)">${m.coverage.covered} of ${m.coverage.steps} steps were reached (${m.coverage.percent}%)</div>
+        <div style="font-size:11px;font-weight:700;color:var(--c-text,#e6edf3)">${esc(m.coverage.covered)} of ${esc(m.coverage.steps)} steps were reached (${esc(m.coverage.percent)}%)</div>
         ${m.coverage.uncovered.length ? `<div style="font-size:10px;color:var(--c-text3,#8b949e);margin-top:4px;line-height:1.5">Never reached: ${esc(m.coverage.uncovered.map(u => u.step).join(', '))}</div>` : ''}
         ${m.coverage.untestedIrreversible.length ? `
           <div style="font-size:11px;color:#f85149;margin-top:7px;line-height:1.5">
@@ -1367,9 +1367,9 @@
       <button id="mm-dbg-close" aria-label="Close" style="position:absolute;top:12px;right:14px;background:none;border:none;color:var(--c-text3,#8b949e);font-size:16px;cursor:pointer">✕</button>
       <div style="font-size:15px;font-weight:700;color:#58a6ff;margin-bottom:2px">What happened, in order</div>
       <div style="font-size:11px;color:var(--c-text3,#8b949e);margin-bottom:11px">
-        ${m.evidenceSummary.chain} confirmed ·
-        ${m.evidenceSummary.pending} sent but unconfirmed ·
-        <span style="${m.evidenceSummary.claim ? 'color:#f0883e;font-weight:600' : ''}">${m.evidenceSummary.claim} the helper only claims</span>
+        ${esc(m.evidenceSummary.chain)} confirmed ·
+        ${esc(m.evidenceSummary.pending)} sent but unconfirmed ·
+        <span style="${m.evidenceSummary.claim ? 'color:#f0883e;font-weight:600' : ''}">${esc(m.evidenceSummary.claim)} the helper only claims</span>
       </div>
       ${d ? `
         <div id="mm-dbg-diagnosis" style="border:1px solid #f0883e;border-radius:9px;padding:11px;background:rgba(240,136,62,.06);margin-bottom:12px">
@@ -1507,23 +1507,23 @@
           const ac = brd.accessList || [];
           return `<div style="background:rgba(255,255,255,.04);border:1px solid var(--c-border,#30363d);border-radius:7px;padding:10px;margin-bottom:8px">
             <div style="font-weight:600;font-size:12px;color:var(--c-text,#e6edf3)">${esc(brd.title)} <span style="font-size:10px;color:var(--c-text3,#8b949e)">${isMine?'(mine)':'(shared)'}</span></div>
-            <div style="${s}">ID: <code style="color:#60a5fa">${brd.id}</code> · Nodes: ${brd.nodes.length} · Links: ${(brd.links||[]).length}</div>
-            ${brd.ownerAddr?`<div style="${s}">Owner: <code style="color:#60a5fa">${brd.ownerAddr.slice(0,20)}…</code></div>`:''}
+            <div style="${s}">ID: <code style="color:#60a5fa">${esc(brd.id)}</code> · Nodes: ${brd.nodes.length} · Links: ${(brd.links||[]).length}</div>
+            ${brd.ownerAddr?`<div style="${s}">Owner: <code style="color:#60a5fa">${esc(brd.ownerAddr.slice(0,20))}…</code></div>`:''}
             ${ac.length ? `<div style="${s};margin-top:6px;font-weight:600;color:var(--c-text2,#c9d1d9)">Access List (${ac.length}):</div>
               ${ac.map(g=>`<div style="${s};display:flex;gap:6px;align-items:center">
-                <code style="color:#60a5fa">${(g.addr||'').slice(0,16)}…</code>
-                <span style="background:rgba(88,166,255,.1);color:#58a6ff;padding:1px 6px;border-radius:4px;font-size:10px">${g.mode||'READ'}</span>
+                <code style="color:#60a5fa">${esc((g.addr||'').slice(0,16))}…</code>
+                <span style="background:rgba(88,166,255,.1);color:#58a6ff;padding:1px 6px;border-radius:4px;font-size:10px">${esc(g.mode||'READ')}</span>
                 ${g.expiresAt?`<span>exp ${new Date(g.expiresAt*1000).toLocaleDateString()}</span>`:''}
-                ${isMine&&hasWif?`<button data-revoke="${brd.id}|${g.addr}" style="font-size:10px;padding:1px 6px;background:rgba(248,81,73,.1);border:1px solid rgba(248,81,73,.3);color:#f85149;border-radius:4px;cursor:pointer">Revoke</button>`:''}
+                ${isMine&&hasWif?`<button data-revoke="${esc(brd.id)}|${esc(g.addr)}" style="font-size:10px;padding:1px 6px;background:rgba(248,81,73,.1);border:1px solid rgba(248,81,73,.3);color:#f85149;border-radius:4px;cursor:pointer">Revoke</button>`:''}
               </div>`).join('')}` : ''}
             ${isMine&&hasWif?`<div style="display:flex;gap:6px;margin-top:8px;align-items:center">
-              <input data-grant-addr="${brd.id}" placeholder="BSV address…" style="flex:1;padding:4px 8px;font-size:11px;background:var(--c-bg,#0d1117);border:1px solid var(--c-border,#30363d);color:var(--c-text,#e6edf3);border-radius:5px">
-              <select data-grant-mode="${brd.id}" style="padding:4px;font-size:11px;background:var(--c-bg,#0d1117);border:1px solid var(--c-border,#30363d);color:var(--c-text,#e6edf3);border-radius:5px">
+              <input data-grant-addr="${esc(brd.id)}" placeholder="BSV address…" style="flex:1;padding:4px 8px;font-size:11px;background:var(--c-bg,#0d1117);border:1px solid var(--c-border,#30363d);color:var(--c-text,#e6edf3);border-radius:5px">
+              <select data-grant-mode="${esc(brd.id)}" style="padding:4px;font-size:11px;background:var(--c-bg,#0d1117);border:1px solid var(--c-border,#30363d);color:var(--c-text,#e6edf3);border-radius:5px">
                 <option value="read">READ</option><option value="write">WRITE</option>
               </select>
-              <input data-grant-days="${brd.id}" type="number" min="1" max="365" value="30" style="width:52px;padding:4px;font-size:11px;background:var(--c-bg,#0d1117);border:1px solid var(--c-border,#30363d);color:var(--c-text,#e6edf3);border-radius:5px">
+              <input data-grant-days="${esc(brd.id)}" type="number" min="1" max="365" value="30" style="width:52px;padding:4px;font-size:11px;background:var(--c-bg,#0d1117);border:1px solid var(--c-border,#30363d);color:var(--c-text,#e6edf3);border-radius:5px">
               <span style="font-size:10px;color:var(--c-text3,#8b949e)">days</span>
-              <button data-grant-submit="${brd.id}" style="padding:4px 8px;font-size:11px;background:rgba(88,166,255,.1);border:1px solid rgba(88,166,255,.3);color:#58a6ff;border-radius:5px;cursor:pointer">Grant</button>
+              <button data-grant-submit="${esc(brd.id)}" style="padding:4px 8px;font-size:11px;background:rgba(88,166,255,.1);border:1px solid rgba(88,166,255,.3);color:#58a6ff;border-radius:5px;cursor:pointer">Grant</button>
             </div>`:''}
           </div>`;
         }).join('')}
@@ -1742,7 +1742,7 @@
               ${(S_.kind === 'payment' ? ['payment', 'txid'] : ['rec', 'recjson', 'txid']).map(v => `<option value="${v}"${(ex.from || (S_.kind === 'payment' ? 'payment' : 'rec')) === v ? ' selected' : ''}>${v}</option>`).join('')}
             </select>
             ${(ex.from || 'rec') === 'rec' ? `<input class="mm-inp mm-te-idx" data-i="${i}" type="number" min="0" style="width:50px;font-size:10px" placeholder="idx" value="${ex.idx ?? ''}">` : ''}
-            ${ex.from === 'recjson' ? `<input class="mm-inp mm-te-field" data-i="${i}" type="number" min="0" style="width:44px;font-size:10px" placeholder="fld" value="${ex.field ?? ''}"><input class="mm-inp mm-te-path" data-i="${i}" style="width:70px;font-size:10px" placeholder="path" value="${esc(ex.path || '')}">` : ''}
+            ${ex.from === 'recjson' ? `<input class="mm-inp mm-te-field" data-i="${i}" type="number" min="0" style="width:44px;font-size:10px" placeholder="fld" value="${esc(ex.field ?? '')}"><input class="mm-inp mm-te-path" data-i="${i}" style="width:70px;font-size:10px" placeholder="path" value="${esc(ex.path || '')}">` : ''}
             <button class="mm-run-btn mm-te-del" data-i="${i}" title="Remove">✕</button>
           </div>`).join('')}
         </div>
