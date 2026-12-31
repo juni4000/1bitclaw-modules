@@ -1189,7 +1189,8 @@
   function _spendSats(item) {
     const locked = Number(item && item.sats) || 0;
     const outs = Array.isArray(item && item.paymentOutputs) ? item.paymentOutputs : [];
-    return outs.reduce((sum, o) => sum + (Number(o && o.sats) || 0), locked);
+    const payees = Array.isArray(item && item.meta && item.meta.payees) ? item.meta.payees : [];
+    return [...outs, ...payees].reduce((sum, o) => sum + (Number(o && (o.sats ?? o.satoshis)) || 0), locked);
   }
 
   // '≈$12.34' beside an amount. A draft priced in dollars carries the rate it
@@ -1324,6 +1325,8 @@
   }
   /** Who else is paid by an NFT draft, and how much: the author's fee of the app it was made in, the price of a seed. */
   function _payeeOf(item) {
+    const list = Array.isArray(item.meta?.payees) ? item.meta.payees : [];
+    if (list.length) return `<div><div class="v3ob-section-label">Payment, asked for by the app</div>${list.map(p => `<div style="font-size:13px;line-height:1.5;overflow-wrap:anywhere;margin-bottom:6px">${_esc(Number(p.cents) || 0)}¢ · ${_esc(Number(p.satoshis).toLocaleString('en-US'))} sat to ${_esc(p.address)}<br><span style="color:var(--c-text2)">for ${(Array.isArray(p.works) ? p.works : []).map(w => `<a style="color:var(--c-accent)" href="https://whatsonchain.com/tx/${_esc(w)}" target="_blank" rel="noopener">record ${_esc(String(w).slice(0, 8))}…</a>`).join(', ')}, which this address signed</span></div>`).join('')}</div>`;
     const p = item.plannedActionKind === 'ordinal_inscribe' ? item.meta?.payTo : null; if (!p?.address) return '';
     return `<div><div class="v3ob-section-label">Payment</div><div style="font-size:13px;line-height:1.5;overflow-wrap:anywhere">${_esc(Number(p.satoshis).toLocaleString('en-US'))} sat${item.meta.payFor ? ', ' + _esc(item.meta.payFor) : ''}<br><span style="color:var(--c-text2)">to ${_esc(p.address)}</span></div></div>`;
   }

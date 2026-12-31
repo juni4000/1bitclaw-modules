@@ -1423,6 +1423,7 @@
   const NON_TX_TYPES = new Set(['wait', 'system_log', 'contract_step']);
 
   function _escrowOutput(d) {
+    if (Array.isArray(d?.meta?.payees) && d.meta.payees.length) return d.meta.payees;   // several people paid by one record (an app's payment)
     const e = d && d.meta && d.meta.escrowOutput;
     const sats = Math.floor(Number(e && e.satoshis) || 0);
     if (!e || !e.address || sats <= 0) return null;

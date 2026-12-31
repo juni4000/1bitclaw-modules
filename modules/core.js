@@ -2777,6 +2777,7 @@ if (!bc.txEnvelope) {
 
     const _spentScripts = new Map();   // outpoint → locking script; immutable
     bc.txEnvelope = {
+      pushes: _parseBarePushHex,   // hex of a script that only pushes data → its pieces, or null
       senderAddr(tx) {
         try {
           const SDK = bc.util?.sdk || window.bsv;
@@ -2793,7 +2794,7 @@ if (!bc.txEnvelope) {
       // Who signed this tx — proven (2026-12-23, mirror of infra/lib/tx-sender.mjs). senderAddr() only reads a public key off input 0, and an
       // input that spends an anyone-can-spend coin may carry anybody's key. It proves the person only when the spent coin was locked to that
       // key's own address: then the network has checked the signature. Accepts a WOC-JSON tx or raw hex. Throws when the coin cannot be read.
-      async provenSender(txOrHex) {
+      async provenSender(txOrHex, parents) {
         const SDK = bc.util?.sdk;
         let tx = txOrHex, prevTxid, vout;
         if (typeof txOrHex === 'string') { tx = SDK.Transaction.fromHex(txOrHex); const i = tx.inputs?.[0]; prevTxid = i?.sourceTXID; vout = i?.sourceOutputIndex; }
@@ -2804,7 +2805,7 @@ if (!bc.txEnvelope) {
         if (!_spentScripts.has(key)) {
           let hex = null;
           if (/^[0-9a-f]{64}$/i.test(String(prevTxid || ''))) {
-            hex = await bc.v2data.fetchTxHex(prevTxid).catch(() => null) || (await bc.v2data.fetchBulkHex([prevTxid]).catch(() => null))?.[prevTxid];
+            hex = parents?.[prevTxid] || await bc.v2data.fetchTxHex(prevTxid).catch(() => null) || (await bc.v2data.fetchBulkHex([prevTxid]).catch(() => null))?.[prevTxid];
           }
           if (!hex) throw new Error('the coin this record spends could not be read');
           const prev = SDK.Transaction.fromHex(hex);
@@ -4870,6 +4871,11 @@ if (!bc.v2data) {
       // Bulk-fetch TX hexes: POST <node>?path=/txs/hex → {txid: hex}
       async fetchBulkHex(txids) {
         if (!txids?.length) return {};
+        if (txids.length > 20) {   // WhatsOnChain refuses a longer list as a whole (400), and every record looked empty
+          const out = {}, parts = []; for (let i = 0; i < txids.length; i += 20) parts.push(txids.slice(i, i + 20));
+          await Promise.all([0, 1].map(async () => { while (parts.length) Object.assign(out, await bc.v2data.fetchBulkHex(parts.pop())); }));
+          return out;
+        }
         try {
           const base = (bc.net?.getProviderUrl?.('node')) || (location.origin + '/api/woc');
           const u = new URL(base, location.origin); u.searchParams.set('path', '/txs/hex');
@@ -4932,6 +4938,32 @@ if (!bc.v2data) {
           const hex = hexMap[txid] || '';
           return { ...row, op_return: hex ? bc.v2data._opRetFromHex(hex) : (recMap[txid] || ''), time: row.time || 0 };
         });
+      },
+      // Every record at an address with the address that provably signed it (null = nobody can be named) and the plain payments it makes.
+      // known: txids the caller has already. left: how many could not be read just now, ask again. Throws when the history itself did not come:
+      // "the chain did not answer" is not "there is nothing here".
+      async fetchRecords(address, { known = [] } = {}) {
+        const SDK = bc.util?.sdk; if (!SDK) throw new Error('BSV SDK not available');
+        const addr = encodeURIComponent(address), opts = { fresh: true }, skip = new Set(Array.isArray(known) ? known.slice(0, 5000) : []);
+        const [old, now] = await Promise.all([bc.v2data._fetchConfirmedHistoryPaginated(addr, opts).catch(() => null), bc.v2data.wocGet('/address/' + addr + '/unconfirmed/history', opts).catch(() => null)]);
+        if (!old && !now) throw new Error('the chain could not be read just now, try again');
+        const at = new Map(); for (const list of [now, old]) for (const r of bc.v2data._normalizeHistory(list)) { const id = r?.tx_hash || r?.txid || r?.hash; if (/^[0-9a-f]{64}$/.test(id || '')) at.set(id, { height: Math.max(0, Number(r.height) || 0), time: Number(r.time) || 0 }); }
+        const ids = [...at.keys()].filter(id => !skip.has(id)).slice(-400), hex = await bc.v2data.fetchBulkHex(ids), rest = ids.filter(id => !hex[id]).slice(-40);
+        const each = (list, f) => Promise.all(Array.from({ length: 4 }, async () => { while (list.length) await f(list.pop()); }));
+        await each(rest, async id => { hex[id] = await bc.v2data.fetchTxHex(id).catch(() => null); });
+        const txs = ids.flatMap(id => { try { const tx = SDK.Transaction.fromHex(hex[id]); return tx.id('hex') === id ? [{ id, tx }] : []; } catch { return []; } });
+        const parents = await bc.v2data.fetchBulkHex([...new Set(txs.map(x => x.tx.inputs?.[0]?.sourceTXID).filter(Boolean))]), rows = [];
+        await each([...txs], async ({ id, tx }) => {
+          let signer; try { signer = await bc.txEnvelope.provenSender(hex[id], parents); } catch { return; }   // its coin could not be read: not delivered, so it is asked for again
+          let record = ''; const pays = [];
+          for (const o of tx.outputs) {
+            const s = o.lockingScript.toHex(), m = /^76a914([0-9a-f]{40})88ac$/.exec(s);
+            if (m) { if (pays.length < 24) pays.push([SDK.Utils.toBase58Check(SDK.Utils.toArray(m[1], 'hex'), [0]), o.satoshis]); }
+            else if (!record && /^(00)?6a/.test(s)) record = new TextDecoder().decode(new Uint8Array((bc.txEnvelope.pushes(s.replace(/^(00)?6a/, '')) || []).join('').match(/../g)?.map(b => parseInt(b, 16)) || []));
+          }
+          rows.push({ txid: id, ...at.get(id), record, signer: signer || null, pays });
+        });
+        return { rows, left: ids.length - rows.length };
       },
       // Default: single /history call — WOC's plain history endpoint already
       // includes confirmed txs, and callers that don't need 0-conf visibility
@@ -5471,9 +5503,12 @@ if (!bc.bsv) {
      * buildCustomOutputsTx и buildScryptDeployTx НЕ трогаем осознанно —
      * см. docs/plans/facebox-optical-transfer-analysis.md §3.2.
      */
+    // The payments that travel with a record: one { address, satoshis } or a list of them.
+    const _extraOutputs = (x) => (Array.isArray(x) ? x : x ? [x] : []).map(o => ({ address: o?.address, satoshis: Math.max(0, Math.floor(Number(o?.satoshis) || 0)) })).filter(o => o.address && o.satoshis > 0);
     const _FEE = {
+      // hasExtra: a yes/no, or how many
       opReturn: (nIn, nAnchors, hasExtra, dataHexLen) =>
-        Math.ceil((10 + 150 * nIn + (2 + nAnchors + (hasExtra ? 1 : 0)) * 35 + Math.ceil(dataHexLen / 2)) * 0.1) + 300,
+        Math.ceil((10 + 150 * nIn + (2 + nAnchors + (Number(hasExtra) || 0)) * 35 + Math.ceil(dataHexLen / 2)) * 0.1) + 300,
       payment: (nIn) =>
         Math.ceil((10 + 150 * nIn + (2 * 35)) * 0.1) + 250,
       multiPayment: (nIn, nOuts) =>
@@ -6049,12 +6084,11 @@ if (!bc.bsv) {
           const addr = await _anchorToAddress(anchor);
           if (addr) anchorAddrs.push(addr);
         }
-        const extraSats = Math.max(0, Math.floor(extraOutput?.satoshis || 0));
-        const hasExtra = !!(extraOutput && extraOutput.address && extraSats > 0);
+        const extras = _extraOutputs(extraOutput), extraSats = extras.reduce((a, o) => a + o.satoshis, 0);
         const outSats = anchorAddrs.length + extraSats;
         // Fee (0.1 sat/byte ≈ 100 sat/kb); ~150 bytes per extra input.
         // Формула живёт в _FEE.opReturn — её же использует composeOpReturnTx.
-        const _fee = (nIn) => _FEE.opReturn(nIn, anchorAddrs.length, hasExtra, dataHex.length);
+        const _fee = (nIn) => _FEE.opReturn(nIn, anchorAddrs.length, extras.length, dataHex.length);
         const needFn = (nIn) => outSats + _fee(nIn) + 546;
 
         return _buildWithFunding(utxos, needFn, async (picked, totalIn) => {
@@ -6065,7 +6099,7 @@ if (!bc.bsv) {
           // Anchor outputs
           for (const addr of anchorAddrs) tx.addOutput({ satoshis: 1, lockingScript: new P2PKH().lock(addr) });
           // Extra payment output (e.g. ad escrow lock)
-          if (hasExtra) tx.addOutput({ satoshis: extraSats, lockingScript: new P2PKH().lock(extraOutput.address) });
+          for (const o of extras) tx.addOutput({ satoshis: o.satoshis, lockingScript: new P2PKH().lock(o.address) });
           const fee = _fee(picked.length);
           const change = totalIn - outSats - fee;
           if (change < 546) throw new Error(`Low funds: ${totalIn} sats in, need ~${outSats + fee + 546}`);
@@ -6141,15 +6175,14 @@ if (!bc.bsv) {
           const addr = await _anchorToAddress(anchor);
           if (addr) anchorAddrs.push(addr);
         }
-        const extraSats = Math.max(0, Math.floor(extraOutput?.satoshis || 0));
-        const hasExtra = !!(extraOutput && extraOutput.address && extraSats > 0);
+        const extras = _extraOutputs(extraOutput), extraSats = extras.reduce((a, o) => a + o.satoshis, 0);
         const outSats = anchorAddrs.length + extraSats;
-        const feeFn = (nIn) => _FEE.opReturn(nIn, anchorAddrs.length, hasExtra, dataHex.length);
+        const feeFn = (nIn) => _FEE.opReturn(nIn, anchorAddrs.length, extras.length, dataHex.length);
         const needFn = (nIn) => outSats + feeFn(nIn) + 546;
         return this._composeCommon(address, utxos, needFn, (tx, totalIn, fee, spendableAfter) => {
           tx.addOutput({ satoshis: 0, lockingScript: Script.fromASM('OP_FALSE OP_RETURN ' + dataHex) });
           for (const a of anchorAddrs) tx.addOutput({ satoshis: 1, lockingScript: new P2PKH().lock(a) });
-          if (hasExtra) tx.addOutput({ satoshis: extraSats, lockingScript: new P2PKH().lock(extraOutput.address) });
+          for (const o of extras) tx.addOutput({ satoshis: o.satoshis, lockingScript: new P2PKH().lock(o.address) });
           const change = totalIn - outSats - fee;
           if (change >= 546) for (const s of _splitChangeAmounts(change, spendableAfter)) tx.addOutput({ satoshis: s, lockingScript: new P2PKH().lock(address) });
           return change;
@@ -6690,12 +6723,11 @@ if (!bc.bsv) {
           if (addr) anchorAddrs.push(addr);
         }
 
-        const extraSats = Math.max(0, Math.floor(extraOutput?.satoshis || 0));
-        const hasExtra = !!(extraOutput && extraOutput.address && extraSats > 0);
+        const extras = _extraOutputs(extraOutput), extraSats = extras.reduce((a, o) => a + o.satoshis, 0);
         const outSats = anchorAddrs.length + extraSats;
         const p2pkhScript = bsvLib.Script.buildPublicKeyHashOut(address);
 
-        const _fee = (nIn) => Math.ceil((10 + 150 * nIn + (2 + anchorAddrs.length + (hasExtra ? 1 : 0)) * 35 + Math.ceil(dataScriptHex.length / 2)) * 0.1) + 300;
+        const _fee = (nIn) => Math.ceil((10 + 150 * nIn + (2 + anchorAddrs.length + extras.length) * 35 + Math.ceil(dataScriptHex.length / 2)) * 0.1) + 300;
         const sel = _selectFundingUtxos(utxos, (nIn) => outSats + _fee(nIn) + 546);
         if (sel.short) throw new Error(`Low funds: ${sel.total} sats total across ${sel.picked.length} UTXO(s), need ~${sel.need}`);
 
@@ -6710,9 +6742,7 @@ if (!bc.bsv) {
         for (const addr of anchorAddrs) {
           tx.addOutput(new bsvLib.Transaction.Output({ script: bsvLib.Script.buildPublicKeyHashOut(addr), satoshis: 1 }));
         }
-        if (hasExtra) {
-          tx.addOutput(new bsvLib.Transaction.Output({ script: bsvLib.Script.buildPublicKeyHashOut(extraOutput.address), satoshis: extraSats }));
-        }
+        for (const o of extras) tx.addOutput(new bsvLib.Transaction.Output({ script: bsvLib.Script.buildPublicKeyHashOut(o.address), satoshis: o.satoshis }));
         const change = sel.total - outSats - _fee(sel.picked.length);
         const spendableAfter = utxos.filter(u => Number(u.satoshis) > 1).length - sel.picked.length;
         for (const sats of _splitChangeAmounts(change, spendableAfter)) {
@@ -8287,9 +8317,9 @@ if (!window.__bcSignerDispatchInit) {
             const addr = await _anchorToAddress(anchor);
             if (addr) outputs.push({ lockingScript: bsvLib.Script.buildPublicKeyHashOut(addr).toHex(), satoshis: 1, outputDescription: 'anchor' });
           }
-          const extraSats = Math.max(0, Math.floor(extra?.satoshis || 0));
-          if (extra && extra.address && extraSats > 0) {
-            outputs.push({ lockingScript: bsvLib.Script.buildPublicKeyHashOut(extra.address).toHex(), satoshis: extraSats, outputDescription: 'escrow' });
+          for (const o of [].concat(extra || [])) {
+            const sats = Math.max(0, Math.floor(Number(o?.satoshis) || 0));
+            if (o?.address && sats > 0) outputs.push({ lockingScript: bsvLib.Script.buildPublicKeyHashOut(o.address).toHex(), satoshis: sats, outputDescription: 'payment' });
           }
           return outputs;
         },
@@ -11105,7 +11135,7 @@ bc.autoprocess = {
     // "no spend" mode and the per-transaction and daily limits looked only at item.sats and never saw it.
     _paysOut(item) {
       const listed = (list) => Array.isArray(list) ? list.reduce((s, o) => s + (Number(o && (o.sats ?? o.satoshis)) || 0), 0) : 0;
-      return Number(item?.sats || 0) + listed(item?.paymentOutputs) + Number(item?.meta?.escrowOutput?.satoshis || 0);
+      return Number(item?.sats || 0) + listed(item?.paymentOutputs) + listed(item?.meta?.payees) + Number(item?.meta?.escrowOutput?.satoshis || 0);
     },
 
     _isExecutorDraft(item) {
@@ -11338,7 +11368,7 @@ bc.autoprocess = {
         bc.txHistory?.record(item, txid, 'sent');
         return txid;
       }
-      const extraOut = item.meta?.escrowOutput || null;
+      const extraOut = item.meta?.payees || item.meta?.escrowOutput || null;
       const _sgnr = bc.wallet.signer();
       let txid;
       if (_sgnr.selfBroadcasts) {

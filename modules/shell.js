@@ -2819,7 +2819,7 @@
   // never steer it, so these keys are dropped from its payload. First-party
   // frames (same origin) can call bc.outbox directly anyway and keep the old shape.
   const _SANDBOX_META_DENY = new Set([
-    'escrowOutput', 'paymentOutputs', 'extraOutputs', 'spendCoins',
+    'escrowOutput', 'payees', 'paymentOutputs', 'extraOutputs', 'spendCoins',
     'wfAssignment', 'materializedFrom', 'materializedDraftId',
     'txPolicy', 'verifyBeforeBroadcast', 'allowExperimental', 'cosignReason',
     'wsRelay', 'awaitConfTxid', 'requireConf', 'inviteKeyHex',
@@ -2954,6 +2954,10 @@
   }
   const _BSV_ADDR_RE = /^1[a-km-zA-HJ-NP-Z1-9]{25,34}$/;
 
+  // What follows # in a link to an app. The browser never sends it to a server, so an app may put a key there (ctx.hash). Read from the address
+  // at the moment the app opens: once the person goes to another page it is gone, and no other app can see it.
+  function _linkHash() { return /^\/(a|d)\/[^/]/.test(location.pathname) && /^#[\w.~-]{1,300}$/.test(location.hash) ? location.hash.slice(1) : ''; }
+
   function _mountSandboxedApp(container, appId, txid, code, params, permissions, about, isTest) {
     const walletAddr = (() => { try { return bc.wallet?.getAddress?.() || null; } catch { return null; } })();
     const walletConnected = (() => { try { return !!bc.wallet?.isConnected?.(); } catch { return false; } })();
@@ -2962,6 +2966,7 @@
       (function () {
         var __appId = ${JSON.stringify(appId)};
         var __params = ${JSON.stringify(params || [])};
+        var __hash = ${JSON.stringify(isTest ? '' : _linkHash())};
         var __walletAddr = ${JSON.stringify(walletAddr)};
         var __walletConnected = ${JSON.stringify(!!walletConnected)};
         var __seq = 0, __pending = {};
@@ -2993,7 +2998,7 @@
             for (var i = 0; i < cbs.length; i++) { try { cbs[i](msg.event); } catch (e) {} }
             return;
           }
-          if ((msg.type === 'BC_READ_RESPONSE' || msg.type === 'BC_STORE_RESPONSE' || msg.type === 'BC_NFT_RESPONSE') && __pending[msg.id]) {
+          if ((msg.type === 'BC_READ_RESPONSE' || msg.type === 'BC_STORE_RESPONSE' || msg.type === 'BC_NFT_RESPONSE' || msg.type === 'BC_PAY_RESPONSE') && __pending[msg.id]) {
             var p = __pending[msg.id]; delete __pending[msg.id];
             if (msg.error) p.reject(new Error(msg.error)); else p.resolve(msg.result);
           }
@@ -3019,12 +3024,20 @@
             window.parent.postMessage({ type: 'BC_NFT_REQUEST', id: id, op: op, data: data }, '*');
           });
         }
+        function _bcPay(op, data) {
+          return new Promise(function (resolve, reject) {
+            var id = 'p' + (++__seq);
+            __pending[id] = { resolve: resolve, reject: reject };
+            window.parent.postMessage({ type: 'BC_PAY_REQUEST', id: id, op: op, data: data }, '*');
+          });
+        }
         window.BitClawV2Modules = window.BitClawV2Modules || {};
         window.__bcCtx = {
           bitclaw: {
             v2data: {
               fetchHistory:         function (a)    { return _bcRead('v2data.fetchHistory', [a]); },
               fetchHistoryWithData: function (a, o) { return _bcRead('v2data.fetchHistoryWithData', [a, o]); },
+              fetchRecords:         function (a, o) { return _bcRead('v2data.fetchRecords', [a, o]); },
               fetchTx:              function (a)    { return _bcRead('v2data.fetchTx', [a]); },
               fetchTxHex:           function (a)    { return _bcRead('v2data.fetchTxHex', [a]); },
             },
@@ -3050,7 +3063,7 @@
                 window.parent.postMessage({ type: 'BC_OUTBOX_REQUEST', appId: __appId, action: action, payload: payload }, '*');
               },
             },
-            // Permission-gated (ML manifest "permissions": ["store","ws","navigate","nft"]) —
+            // Permission-gated (ML manifest "permissions": ["store","ws","navigate","nft","pay"]) —
             // docs/plans/third-party-dev-experience-plan.md § 1.2/1.5/1.6. Calling
             // these without the matching permission declared just gets an error
             // back (store, which has a response to reject) or is silently dropped
@@ -3069,6 +3082,11 @@
               mint:   function (p)  { return _bcNft('mint', p); },
               status: function (id) { return _bcNft('status', { id: id }); },
               fee:    function ()   { return _bcNft('fee', {}); },
+            },
+            // Pay the authors of records of this app. The site finds out who they are, shows the sums and asks the person.
+            pay: {
+              request: function (p)  { return _bcPay('request', p); },
+              status:  function (id) { return _bcPay('status', { id: id }); },
             },
             // Narrower than first-party bc.ws on purpose: only on-chain anchor
             // events (0-conf + confirmed), never a personal addr: inbox — a
@@ -3091,6 +3109,7 @@
             _permissions: ${JSON.stringify([...permSet])},
           },
           params: __params,
+          hash: __hash,
           get mode() { return 'simple'; },
           navigate: function (page, params) {
             window.parent.postMessage({ type: 'BC_NAV_REQUEST', appId: __appId, page: page, params: params || [] }, '*');
@@ -3696,7 +3715,7 @@
     // cached at install time — so an installed app is always gated by
     // whatever its pinned ML txid actually declares on-chain right now, never
     // by a value some other code path could have stored more permissively.
-    return { code, mainTxid, mainChunks, price, name, icon, permissions: _parsePermissions(manifestPermissions), about: { mlTxid, feeCents, dns } };
+    return { code, mainTxid, mainChunks, price, name, icon, permissions: _parsePermissions(manifestPermissions), about: { mlTxid, feeCents, dns, name } };
   }
 
   // A paid app opens for its author, for who bought it (core.js bc.appStore), and for a free look of five minutes. Everybody else gets the
@@ -3884,7 +3903,9 @@
               <span>Made by its author, not by this site. It cannot see your wallet key; it can use the internet.${_escHtml(permsTag)}</span>
               ${guest ? '<button data-install style="margin-left:auto;flex-shrink:0;background:var(--c-accent);color:#000;font-weight:700;border:none;border-radius:6px;padding:6px 12px;font-size:12px;cursor:pointer">Install</button>' : `<span style="margin-left:auto;font-family:monospace;color:#16c78444">${displayTag}</span>`}
             </div>
-            <div id="v3-mod-container" class="v3-mod-wrap" style="flex:1;min-height:0"></div></div>`;
+            <div id="v3-mod-container" class="v3-mod-wrap" style="flex:1;min-height:0"></div>
+            <div id="v3-app-drafts" data-app="${_escHtml(appId)}" hidden></div></div>`;
+          _appDrafts();
           const box = _currentContainer = document.getElementById('v3-mod-container');
           _currentModule = null; // lives inside the iframe, not reachable from here
           if (guest) main.querySelector('[data-install]').onclick = async e => { // the app goes on as it is, only the menu gets it
@@ -4242,6 +4263,9 @@
     /* ── Outbox Drawer ── */
     #v3 .v3-footer{position:relative;flex-shrink:0;background:var(--c-bg2);border-top:1px solid var(--c-border);overflow:hidden;height:0;transition:height .18s ease}
     #v3 .v3-footer.has-items{height:48px}
+    #v3-app-drafts{display:flex;align-items:center;gap:8px;flex-shrink:0;padding:8px 14px;background:var(--c-bg2);border-top:1px solid var(--c-border);animation:v3-ad .25s ease-out}#v3-app-drafts[hidden]{display:none}@keyframes v3-ad{from{transform:translateY(100%)}}
+    #v3-app-drafts .v3-ad-t{flex:1;min-width:0;line-height:1.35}#v3-app-drafts b,#v3-app-drafts small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#v3-app-drafts b{font-size:14px;font-weight:600}#v3-app-drafts small{font-size:12px;color:var(--c-text2)}
+    #v3-app-drafts button{flex-shrink:0;min-height:40px;padding:0 16px;border-radius:8px;border:1px solid var(--c-border);background:none;color:var(--c-text);font:600 14px/1 inherit;font-family:inherit;cursor:pointer}#v3-app-drafts [data-send]{background:var(--c-accent);border-color:var(--c-accent);color:#000;min-width:104px}#v3-app-drafts button:disabled{opacity:.55;cursor:default}
     #v3 .v3-footer.expanded{height:var(--drawer-h,340px);transition:none}
     /* Drag handle — sits at very top of drawer */
     #v3 .v3-ft-handle{position:absolute;top:0;left:0;right:0;height:4px;cursor:ns-resize;z-index:2;background:transparent}
@@ -9280,7 +9304,7 @@ ${foot}
       try {
         // Build + broadcast with UTXO retry on mempool conflict (stale WOC entries)
         let txid;
-        const extraOut = draft.meta?.escrowOutput || null;
+        const extraOut = draft.meta?.payees || draft.meta?.escrowOutput || null;
         const _signer = bc.wallet.signer();
         // Self-broadcasting wallets (BRC-100) fund+sign+broadcast internally and
         // return a txid; the hex-build + UTXO-retry loop below doesn't apply.
@@ -10861,6 +10885,7 @@ ${foot}
   const BC_READ_ALLOWLIST = {
     'v2data.fetchHistory':         (args) => bc.v2data.fetchHistory(...args),
     'v2data.fetchHistoryWithData': (args) => bc.v2data.fetchHistoryWithData(...args),
+    'v2data.fetchRecords':         (args) => bc.v2data.fetchRecords(...args),
     'v2data.fetchTx':              (args) => bc.v2data.fetchTx(...args),
     'v2data.fetchTxHex':           (args) => /^[0-9a-f]{64}$/.test(args[0]) ? bc.v2data.fetchTxHex(args[0]) : null,
     'util.addressFromHashtag':     (args) => bc.util.addressFromHashtag(...args),
@@ -10884,7 +10909,7 @@ ${foot}
   // the field (or an unrecognized entry in it) grants nothing beyond the base
   // read/outbox bridge above — old manifests published before this existed
   // keep working exactly as before, just without store/ws/navigate.
-  const BC_KNOWN_PERMISSIONS = new Set(['store', 'ws', 'navigate', 'nft']);
+  const BC_KNOWN_PERMISSIONS = new Set(['store', 'ws', 'navigate', 'nft', 'pay']);
   function _parsePermissions(raw) {
     return new Set(Array.isArray(raw) ? raw.filter(p => BC_KNOWN_PERMISSIONS.has(p)) : []);
   }
@@ -10948,6 +10973,59 @@ ${foot}
       return mine(item) ? { status: item.status, txid: null } : null;
     }
     throw new Error('Unknown nft op: ' + op);
+  }
+
+  // ── bc.pay for apps (permission 'pay') ───────────────────────────────────
+  // An app names records, never addresses: the money goes to whoever provably signed the record, and the record must sit at an address of this very
+  // app. The site itself shows who gets how much and asks; then the payment waits in the Outbox, and no Policy sends it by itself (agentHold).
+  const BC_PAY = { works: 24, cents: 500, total: 1000, waiting: 3 };
+  let _payAsked = false;
+  async function _sandboxPayDraft(appId, p) {
+    const list = Array.isArray(p?.for) ? p.for : [], tag = String(p?.tag || '').slice(0, 80);
+    if (!list.length || list.length > BC_PAY.works) throw new Error(`pay.request: name 1 to ${BC_PAY.works} records`);
+    if (!list.every(x => /^[0-9a-f]{64}$/.test(x?.txid || '') && Number.isInteger(x.cents) && x.cents >= 1 && x.cents <= BC_PAY.cents)) throw new Error(`pay.request: every record needs a txid and whole cents, 1 to ${BC_PAY.cents}`);
+    if (new Set(list.map(x => x.txid)).size !== list.length) throw new Error('pay.request: the same record twice');
+    const total = list.reduce((a, x) => a + x.cents, 0); if (total > BC_PAY.total) throw new Error(`pay.request: ${BC_PAY.total / 100} dollars at most at once`);
+    const anchor = await bc.util.appAnchor(appId, tag), me = bc.wallet.getAddress(), SDK = bc.util.sdk, people = new Map(); if (!anchor) throw new Error('pay.request: tag is missing');
+    const lock = new SDK.P2PKH().lock(anchor).toHex();
+    for (const { txid, cents } of list) {
+      const hex = await bc.v2data.fetchTxHex(txid).catch(() => null); if (!hex) throw new Error('one of the records could not be read just now, try again');
+      const tx = SDK.Transaction.fromHex(hex); if (tx.id('hex') !== txid) throw new Error('a provider returned another transaction, try again');
+      if (!tx.outputs.some(o => o.lockingScript.toHex() === lock)) throw new Error('pay.request: a record that does not belong to this app');
+      const addr = await bc.txEnvelope.provenSender(hex); if (!addr) throw new Error('nobody can be named as the author of a record, so nobody is paid for it');
+      if (addr === me) throw new Error('this wallet wrote one of these records itself');
+      const who = people.get(addr) || { address: addr, cents: 0, satoshis: 0, works: [] }; who.cents += cents; who.works.push(txid); people.set(addr, who);
+    }
+    if (!window.bc_pay) { await _loadModule('pay-core').catch(() => {}); await _loadModule('oracle-rabin').catch(() => {}); }
+    const { sats } = await bc.pay.priceOf({ ccy: 'USD', priceMinor: total }), rate = sats / total;
+    if (!(rate >= 100 && rate <= 1000000)) throw new Error('the exchange rate looks wrong, try again later');
+    const payees = [...people.values()]; for (const w of payees) w.satoshis = Math.round(rate * w.cents);
+    return {
+      id: 'app_pay_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8), label: `Pay ${total}¢ to ${payees.length === 1 ? 'one person' : payees.length + ' people'}`, type: 'tx', source: 'app:' + appId, step: appId + ':pay', appId, sats: 0,
+      record: `APP_PAY|1|${appId}|${total}|${list.map(x => x.txid + ':' + x.cents).join(',')}`, anchors: [anchor], meta: { action: 'app_pay', agentHold: true, payees },
+    };
+  }
+  async function _sandboxPay(appId, op, data, appName) {
+    const mine = x => x && x.source === 'app:' + appId && x.meta?.action === 'app_pay';
+    if (op === 'request') {
+      if (!bc.wallet?.isConnected?.()) throw new Error('pay.request: no wallet is connected');
+      if (_payAsked) throw new Error('pay.request: the person is already being asked');
+      if ((await bc.outbox.listPending()).filter(mine).length >= BC_PAY.waiting) throw new Error(`pay.request: ${BC_PAY.waiting} payments of this app already wait in the Outbox`);
+      _payAsked = true;
+      try {
+        const d = await _sandboxPayDraft(appId, data), sum = d.meta.payees.reduce((a, w) => a + w.satoshis, 0);
+        const ok = await window.__v3._shellConfirmGeneric(`The app “${String(appName || appId).slice(0, 50)}” asks you to pay:\n\n${d.meta.payees.map(w => `${w.cents}¢  to  ${w.address}`).join('\n')}\n\nTogether ${sum.toLocaleString('en-US')} sat. Each address signed the work it is paid for. The app chose whom and how much: pay only if you agree.\n\nOK puts it into your Outbox, Send there pays.`);
+        if (!ok) return null;
+        await bc.outbox.addDraft(d); _updateFooter();
+        return { id: d.id, sats: sum, payees: d.meta.payees };
+      } finally { _payAsked = false; }
+    }
+    if (op === 'status') {
+      const id = String(data?.id || ''), item = await bc.outbox.get(id), done = (bc.txHistory?.list?.() || []).find(x => x.id === id && x.status === 'sent');
+      if (mine(done)) return { status: 'sent', txid: done.txid };
+      return mine(item) ? { status: item.status, txid: item.txid || null } : null;
+    }
+    throw new Error('Unknown pay op: ' + op);
   }
 
   /* ── App registration + generic outbox bridge from iframes ────────────── */
@@ -11081,6 +11159,16 @@ ${foot}
         return;
       }
       _sandboxNft(_frameMeta.appId, msg.op, msg.data, _frameMeta.about).then(x => reply(x), e => reply(null, e?.message || String(e)));
+      return;
+    }
+
+    if (msg.type === 'BC_PAY_REQUEST') {
+      const reply = (result, error) => evt.source?.postMessage?.({ type: 'BC_PAY_RESPONSE', id: msg.id, result, error }, _replyTarget);
+      if (!isSandboxed) return reply(null, 'the pay bridge is for sandboxed apps');
+      if (!_frameMeta.permissions.has('pay')) return reply(null, "Permission not granted: 'pay' (declare it in the ML manifest's permissions array)");
+      if (!_takeReadToken(_frameMeta)) return reply(null, 'Rate limit exceeded — too many requests, slow down');
+      if (_frameMeta.isTest) return reply(null, 'pay works in the published app only: here there are no records of it yet');
+      _sandboxPay(_frameMeta.appId, msg.op, msg.data, _frameMeta.about.name).then(x => reply(x), e => reply(null, e?.message || String(e)));
       return;
     }
 
@@ -11669,7 +11757,23 @@ ${foot}
     if (pop) pop.style.display = 'none';
   }
 
+  // Under an app: what it put into the Outbox and is not sent yet. Without it a person has to leave the app to press Send. The button belongs to the
+  // site, the app cannot reach it, and it wakes up only after half a second: an app that changes the text under a finger gains nothing.
+  // Money (payments, NFTs) is sent from the Outbox only, where everything about it is shown.
+  let _appDraftSeen = '';
+  async function _appDrafts() {
+    const bar = document.getElementById('v3-app-drafts'); if (!bar) return;
+    const src = 'app:' + bar.dataset.app, list = (await bc.outbox.list().catch(() => [])).filter(x => x.source === src && ['needs_approval', 'approved', 'auto_eligible', 'broadcasting', 'failed'].includes(x.status));
+    if (!bar.isConnected) return; const d = list[0], seen = d ? [d.id, d.status, list.length].join() : ''; if (seen === _appDraftSeen && bar.hidden === !d && bar.firstChild) return; _appDraftSeen = seen; bar.hidden = !d; if (!d) { bar.innerHTML = ''; return; }
+    const plain = d.type === 'tx' && !d.plannedActionKind && !d.meta?.agentHold && !d.meta?.payees && !(Number(d.sats) > 1000), busy = d.status === 'broadcasting', why = d.status === 'failed' ? String(d.lastError || d.error || 'the network did not take it') : '';
+    bar.innerHTML = `<span class="v3-ad-t"><b>${_escHtml(String(d.label || 'A record').slice(0, 90))}</b><small id="v3-draft-status-${_escHtml(d.id)}">${why ? 'Not sent: ' + _escHtml(why.slice(0, 120)) : (plain ? 'Waits for you. On the chain it cannot be deleted' : 'It spends money: look at it in the Outbox') + (list.length > 1 ? `, and ${list.length - 1} more` : '')}</small></span><button data-out>Outbox</button>${plain ? `<button data-send disabled>${busy ? 'Sending…' : why ? 'Try again' : 'Send'}</button>` : ''}`;
+    bar.querySelector('[data-out]').onclick = () => window.__v3.nav('outbox'); const b = bar.querySelector('[data-send]'); if (!b || busy) return; setTimeout(() => { b.disabled = false; }, 500);
+    b.onclick = async e => { if (!e.isTrusted) return; b.disabled = true; b.textContent = 'Sending…'; await window.__v3.broadcastDraft(d.id).catch(() => {}); const now = await bc.outbox.get(d.id).catch(() => null); if (now && now.status === d.status && b.isConnected) { b.disabled = false; b.textContent = 'Try again'; } else _appDrafts(); };
+  }
+  window.addEventListener('bc:outbox:updated', () => _appDrafts());
+
   async function _updateFooter() {
+    _appDrafts();
     const footer = document.getElementById('v3-footer');
     const label  = document.getElementById('v3-ft-label');
     const chips  = document.getElementById('v3-ft-chips');

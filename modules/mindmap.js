@@ -23058,7 +23058,7 @@
    * cost sheet therefore quotes a RANGE, never a single confident number. */
   const _FEE_EST = {
     opReturn: (nIn, nAnchors, hasExtra, dataHexLen) =>
-      Math.ceil((10 + 150 * nIn + (2 + nAnchors + (hasExtra ? 1 : 0)) * 35 + Math.ceil(dataHexLen / 2)) * 0.1) + 300,
+      Math.ceil((10 + 150 * nIn + (2 + nAnchors + (Number(hasExtra) || 0)) * 35 + Math.ceil(dataHexLen / 2)) * 0.1) + 300,
     payment: (nIn) => Math.ceil((10 + 150 * nIn + (2 * 35)) * 0.1) + 250,
     multiPayment: (nIn, nOuts) => Math.ceil((10 + 150 * nIn + ((nOuts + 1) * 35)) * 0.1) + 250,
   };

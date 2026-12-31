@@ -57,8 +57,9 @@
     const outputs = Array.isArray(item && item.paymentOutputs)
       ? item.paymentOutputs.reduce((s, o) => s + (Number(o && o.sats) || 0), 0)
       : 0;
-    // meta.escrowOutput is a real payment too (core.js autoprocess._paysOut counts the same three places).
-    return base + outputs + (Number(item && item.meta && item.meta.escrowOutput && item.meta.escrowOutput.satoshis) || 0);
+    const payees = Array.isArray(item && item.meta && item.meta.payees) ? item.meta.payees.reduce((s, o) => s + (Number(o && o.satoshis) || 0), 0) : 0;
+    // meta.escrowOutput and meta.payees are real payments too (core.js autoprocess._paysOut counts the same places).
+    return base + outputs + payees + (Number(item && item.meta && item.meta.escrowOutput && item.meta.escrowOutput.satoshis) || 0);
   }
 
   // 2026-08-11, same live run as the _draftSats fix above: buildCosignDraft

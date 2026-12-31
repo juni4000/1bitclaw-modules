@@ -23,6 +23,7 @@
     { id: 'ws',       label: 'Live updates', desc: 'Hears at once about new records at the addresses it names (bc.ws.watchAnchor). Your messages stay out of reach.' },
     { id: 'navigate', label: 'Open other pages', desc: 'May take you to another page of this site (ctx.navigate).' },
     { id: 'nft',      label: 'Offer pictures as NFTs', desc: 'Puts a picture in your Outbox; it becomes your NFT when you send it (bc.nft.mint). The app cannot change the owner. If its author asks a fee per NFT, you see it before you send.' },
+    { id: 'pay',      label: 'Ask you to pay people', desc: 'Proposes a payment to the authors of work in this app, up to $10 at once (bc.pay.request). The site shows you whom and how much; nothing is paid until you press Send in the Outbox.' },
   ];
 
   // Technical requirements spec — embedded in module, accessible via meta.spec
@@ -66,7 +67,7 @@ With a permission, which people see before they install (section 2):
 Never:
 
 - See a private key, sign, or send a transaction.
-- Ask for a payment. A record carries 1 satoshi to each of its anchors and the network fee, nothing else. There are two ways to earn: a price for the app and a fee per NFT (section 3).
+- Ask for a payment to an address of its choice. A record carries 1 satoshi to each of its anchors and the network fee, nothing else. What people can pay for: the app and every NFT made in it (section 3), and the work of other people that they signed themselves (pay, below).
 - Deploy or call a contract, move a token or an NFT, buy in the Data Market. An app may read them (data.fetch, fetchTx) and, with navigate, open the page where the person does it: ctx.navigate('contracts'), ctx.navigate('datamarket').
 - Use localStorage, sessionStorage, IndexedDB or cookies: they throw SecurityError. Keep state in variables and save it with store.
 - Use alert, confirm, prompt, window.open, links to a new tab, downloads, fullscreen, the microphone, the camera or geolocation: the browser blocks them in this frame. Draw your own dialogs and show links as text to copy; document.execCommand('copy') works after a tap, navigator.clipboard does not.
@@ -112,6 +113,11 @@ Always on. Reads go through the page and return promises:
 
     v2data.fetchHistory(address)
     v2data.fetchHistoryWithData(address)  // history + the text of the records, in one call
+    v2data.fetchRecords(address, { known })   // → { rows: [{ txid, height, time, record, signer, pays }], left }
+      // signer: the address that provably signed the record, or null. Trust this, never a name
+      // or an address written in the text. height 0: not in a block yet. pays: [[address, sats], …].
+      // known: txids you have already. left: how many could not be read, ask again.
+      // An error means the chain did not answer, not that there is nothing.
     v2data.fetchTx(txid)
     v2data.fetchTxHex(txid)               // as hex, or null: how to read an NFT's file back
     data.fetch(kind)                      // a ready list of the site, or null
@@ -137,9 +143,11 @@ Writing. Nothing is sent until the person approves it in the Outbox, and your co
     // record:  your text, for example 'MYAPP|score|100'
     // anchors: ['#TAG'] or addresses from util.*Anchor, 1 satoshi each
 
+A secret in a link. 1bitclaw.com/d/<name>/42#<key> gives ctx.params = ['42'] and ctx.hash = '<key>' (letters, digits, . _ ~ -, up to 300). Browsers do not send what follows # to a server, so a key for encrypted records can travel in it. crypto.subtle works in the frame.
+
 Limit on reads: 30 at once, then about 4 a second. Over it you get an error "Rate limit exceeded": wait and try again.
 
-Permissions. Without the permission in the manifest, store and nft answer with an error; ws and navigate do nothing.
+Permissions. Without the permission in the manifest, store, nft and pay answer with an error; ws and navigate do nothing.
 
     "permissions": ["store"]                 // all return promises
       store.get(key)                         // string or null
@@ -169,6 +177,14 @@ Permissions. Without the permission in the manifest, store and nft answer with a
       nft.fee()                                  // → { cents, sats }, your fee at today's rate
       // Zeros mean no fee, or that the person is you.
 
+    "permissions": ["pay"]
+      pay.request({ for: [{ txid, cents }], tag })   // → { id, sats, payees } or null if refused
+      // Pays the authors of records. You name records, not addresses: the site finds out who signed
+      // each one. The record must sit at appAnchor(tag) of your app. 1 to 500 whole cents for a record,
+      // 24 records and $10 at once, everything in one transaction. The site shows the person the sums and asks.
+      // The transaction carries APP_PAY|1|<appId>|<cents>|<txid>:<cents>,… and is found at the same anchor.
+      pay.status(id)                                 // → { status, txid } or null if removed
+
 Sound: a link opens your app without a tap, and browsers start sound only after one. Try AudioContext.resume(); if state is not 'running', ask for a tap.
 
 Errors: an uncaught error is shown to the person above your app instead of an empty frame, and on the Create page after Run.
@@ -195,7 +211,7 @@ Optional:
     category     tools, finance, social, games, education, market, productivity, developer, other
     dnsName      a name you registered: 1bitclaw.com/d/<name> opens the app
     authorPfId   your profile, pf_…
-    permissions  a part of ["store", "ws", "navigate", "nft"]
+    permissions  a part of ["store", "ws", "navigate", "nft", "pay"]
     price        { "sats": 100 }: paid once, straight to the address that signed the
                  manifest. Before that anybody may use the app for 5 minutes. Later versions
                  are included. A door, not a lock: the code of every app is public.
