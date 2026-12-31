@@ -2037,6 +2037,9 @@
   // Detected once from the entry URL so pushState keeps the same scheme the user came in with.
   const V3_BASE = (location.pathname === '/v3' || location.pathname.startsWith('/v3/')) ? '/v3' : '';
 
+  // The id of an app comes from an address, from a chain record or from somebody's manifest, and it ends up in markup and in onclick.
+  const APP_ID_RE = /^[\w.-]{1,80}$/;
+
   const Router = {
     current: 'home',
     _returnAfterWallet: null,   // page to return to after wallet connect
@@ -2070,7 +2073,7 @@
     },
     async navigate(page, push = true, params = []) {
       page = _canonPage(page);
-      if (!ROUTES.includes(page) && !page.startsWith('app-')) page = 'home';
+      if (!ROUTES.includes(page) && !(page.startsWith('app-') && APP_ID_RE.test(page.slice(4)))) page = 'home';
       if (page === 'protocol' && State.get('mode') !== 'pro') page = 'home';
       // 2026-12-23: collection pages moved from Contracts to NFT Studio; links already shared keep working.
       if (page === 'contracts' && params?.[0] === 'collection' && params[1]) { page = 'nft'; params = [params[1]]; if (!push) try { history.replaceState({ page, params }, '', this._path(page, params)); } catch {} }
@@ -2151,6 +2154,7 @@
     },
     init() {
       window.addEventListener('popstate', () => {
+        if (location.pathname.startsWith('/d/')) { _handleDnsLink(location.pathname.split('/')[2]); return; }
         const r = this._route(this._segments());
         this.navigate(r.page, false, r.params);
       });
@@ -2494,9 +2498,12 @@
     // bc.dns.resolve uses bc.data.fetch('dns') which does full chain scan after 15s timeout
     // → too slow (30-60s). Instead: 3s worker check + direct anchor scan in parallel.
     if (!name) return;
-    const cleanName = name.toLowerCase().replace(/\.bit$/, '').trim();
-
+    let cleanName = String(name).toLowerCase().replace(/\.bit$/, '').trim(); try { cleanName = decodeURIComponent(cleanName).toLowerCase(); } catch {}
     const main = document.getElementById('v3-main');
+    // The name comes from the address and is shown in the page below: only what a name can be, never markup.
+    if (!/^[\p{L}\p{N}._-]{1,64}$/u.test(cleanName)) { if (main) main.innerHTML = '<div class="v3-fallback"><h2>This is not a name</h2><p style="color:var(--c-text2);font-size:13px">Check the link.</p></div>'; return; }
+    // /d/<name>/<more>: what follows the name goes to the app it leads to, e.g. the song a Millibar link plays.
+    const rest = location.pathname.startsWith('/d/') ? Router._segments().slice(2) : [];
     if (main) main.innerHTML = `<div class="v3-loading"><div class="v3-spin"></div><div style="margin-top:8px;font-size:12px;color:var(--c-text3)">Resolving <strong>${cleanName}</strong>…</div></div>`;
 
     try {
@@ -2558,7 +2565,13 @@
         return;
       }
 
-      const navigated = bc.dns.navigate(state, { navigate: (page, params) => Router.navigate(page, true, params || []) });
+      // What Build App registered until 2026-12-31 names the manifest and not the app; it opened the front page. The list knows whose it is.
+      if (state.targetType === 'manifest') {
+        const list = Object.values((await bc.data?.fetch?.('apps').catch(() => null))?.apps || {}), ref = String(state.targetRef).toLowerCase();
+        const a = list.find(x => x.txid === ref || x.versions?.some?.(v => v.txid === ref)); if (a) state = { ...state, targetType: 'app', targetRef: a.appId };
+      }
+      // An app keeps the short address it was opened by: that is the one people copy and send on.
+      const navigated = bc.dns.navigate(state, { params: rest, navigate: (page, params) => Router.navigate(page, !page.startsWith('app-'), params || []) });
       // targetType==='url' opens the target in a NEW tab (bc.dns.navigate's window.open
       // call) and returns true without ever touching this tab's own view — left as-is,
       // THIS tab stayed stuck on the "Resolving…" spinner forever (real bug, found
@@ -2570,7 +2583,7 @@
           <div style="font-size:32px;margin-bottom:16px">↗</div>
           <div style="font-size:16px;font-weight:700;color:var(--c-text);margin-bottom:8px">${cleanName}</div>
           <div>Opened in a new tab.</div>
-          <a href="${href}" target="_blank" rel="noopener noreferrer" style="display:inline-block;margin-top:16px;padding:8px 16px;background:var(--c-accent);color:#000;font-weight:700;border-radius:6px;text-decoration:none">Open again →</a>
+          <a href="${_escHtml(href)}" target="_blank" rel="noopener noreferrer" style="display:inline-block;margin-top:16px;padding:8px 16px;background:var(--c-accent);color:#000;font-weight:700;border-radius:6px;text-decoration:none">Open again →</a>
         </div>`;
         return;
       }
@@ -2579,7 +2592,7 @@
       console.error('[dns-link]', e);
       if (main) main.innerHTML = `<div style="padding:40px;text-align:center;color:var(--c-text3)">
         <div style="font-size:32px;margin-bottom:12px">⚠️</div>
-        <div>Could not resolve <strong>${cleanName}</strong>: ${e.message}</div>
+        <div>Could not resolve <strong>${cleanName}</strong>: ${_escHtml(e.message)}</div>
         <button onclick="__v3.nav('dns','${cleanName}')" style="margin-top:12px;padding:8px 16px;background:var(--c-bg2);border:1px solid var(--c-border);color:var(--c-text);border-radius:6px;cursor:pointer">DNS module</button>
       </div>`;
     }
@@ -2591,10 +2604,10 @@
     const apps = State.get('installedApps') || [];
     // Filter out built-ins already in sidebar
     const builtins = new Set(['tamagotchi', 'pixel', 'mindmap', 'bookstore', 'facebox', 'optical', 'clawroll', 'poker', 'battleship', 'durak', 'monopoly', 'messenger', 'djNft', 'p16', 'bonsaft', 'ogtom', 'starling']);
-    const custom = apps.filter(a => !builtins.has(a.id));
+    const custom = apps.filter(a => a && !builtins.has(a.id) && APP_ID_RE.test(a.id));
     if (!custom.length) { el.innerHTML = ''; return; }
     el.innerHTML = custom.map(a => {
-      const icon = a.icon || '📦';
+      const icon = _escHtml(a.icon || '📦');
       const pageId = 'app-' + a.id;
       return `<button class="v3-sb-item" data-page="${pageId}" onclick="__v3.nav('${pageId}')" title="${_escHtml(a.name)}">`
         + `<span class="ico">${icon}</span>${_escHtml(a.name.slice(0,14))}`
@@ -2622,7 +2635,7 @@
     const shown = _top7Expanded ? list.slice(0, 20) : list.slice(0, 7);
     const row = (a, i) => {
       const rank = medals[i] || (i + 1) + '.';
-      const icon = a.icon || '📦';
+      const icon = _escHtml(a.icon || '📦');
       const nav = builtinPages.has(a.appId) ? a.appId : (installed.has(a.appId) ? 'app-' + a.appId : 'build-app');
       const dim = i >= 7 ? 'opacity:.7;' : '';
       const kSats = a.totalSats ? ` title="${Number(a.totalSats).toLocaleString()} sats locked · ${a.boosters || 1} booster(s)"` : '';
@@ -2965,7 +2978,7 @@
   }
   const _BSV_ADDR_RE = /^1[a-km-zA-HJ-NP-Z1-9]{25,34}$/;
 
-  function _mountSandboxedApp(container, appId, txid, code, params, permissions, isTest) {
+  function _mountSandboxedApp(container, appId, txid, code, params, permissions, about, isTest) {
     const walletAddr = (() => { try { return bc.wallet?.getAddress?.() || null; } catch { return null; } })();
     const walletConnected = (() => { try { return !!bc.wallet?.isConnected?.(); } catch { return false; } })();
     const permSet = permissions instanceof Set ? permissions : new Set(permissions || []);
@@ -3004,7 +3017,7 @@
             for (var i = 0; i < cbs.length; i++) { try { cbs[i](msg.event); } catch (e) {} }
             return;
           }
-          if ((msg.type === 'BC_READ_RESPONSE' || msg.type === 'BC_STORE_RESPONSE') && __pending[msg.id]) {
+          if ((msg.type === 'BC_READ_RESPONSE' || msg.type === 'BC_STORE_RESPONSE' || msg.type === 'BC_NFT_RESPONSE') && __pending[msg.id]) {
             var p = __pending[msg.id]; delete __pending[msg.id];
             if (msg.error) p.reject(new Error(msg.error)); else p.resolve(msg.result);
           }
@@ -3023,6 +3036,13 @@
             window.parent.postMessage({ type: 'BC_STORE_REQUEST', id: id, appId: __appId, op: op, key: key, value: value, fallback: fallback }, '*');
           });
         }
+        function _bcNft(op, data) {
+          return new Promise(function (resolve, reject) {
+            var id = 'n' + (++__seq);
+            __pending[id] = { resolve: resolve, reject: reject };
+            window.parent.postMessage({ type: 'BC_NFT_REQUEST', id: id, op: op, data: data }, '*');
+          });
+        }
         window.BitClawV2Modules = window.BitClawV2Modules || {};
         window.__bcCtx = {
           bitclaw: {
@@ -3030,6 +3050,7 @@
               fetchHistory:         function (a)    { return _bcRead('v2data.fetchHistory', [a]); },
               fetchHistoryWithData: function (a, o) { return _bcRead('v2data.fetchHistoryWithData', [a, o]); },
               fetchTx:              function (a)    { return _bcRead('v2data.fetchTx', [a]); },
+              fetchTxHex:           function (a)    { return _bcRead('v2data.fetchTxHex', [a]); },
             },
             util: {
               addressFromHashtag: function (a) { return _bcRead('util.addressFromHashtag', [a]); },
@@ -3053,7 +3074,7 @@
                 window.parent.postMessage({ type: 'BC_OUTBOX_REQUEST', appId: __appId, action: action, payload: payload }, '*');
               },
             },
-            // Permission-gated (ML manifest "permissions": ["store","ws","navigate"]) —
+            // Permission-gated (ML manifest "permissions": ["store","ws","navigate","nft"]) —
             // docs/plans/third-party-dev-experience-plan.md § 1.2/1.5/1.6. Calling
             // these without the matching permission declared just gets an error
             // back (store, which has a response to reject) or is silently dropped
@@ -3066,6 +3087,12 @@
               getJSON:  function (k, f) { return _bcStore('getJSON', k, undefined, f); },
               setJSON:  function (k, v) { return _bcStore('setJSON', k, v); },
               remove:   function (k)    { return _bcStore('remove', k); },
+            },
+            // One picture → one NFT that comes to the person's own wallet. A draft in the Outbox, like everything else.
+            nft: {
+              mint:   function (p)  { return _bcNft('mint', p); },
+              status: function (id) { return _bcNft('status', { id: id }); },
+              fee:    function ()   { return _bcNft('fee', {}); },
             },
             // Narrower than first-party bc.ws on purpose: only on-chain anchor
             // events (0-conf + confirmed), never a personal addr: inbox — a
@@ -3148,6 +3175,7 @@
     // Deliberately NO 'allow-same-origin' — that is the entire isolation
     // guarantee. allow-scripts is the minimum needed for the app to run at all.
     iframe.setAttribute('sandbox', 'allow-scripts');
+    iframe.setAttribute('allow', 'autoplay *');   // music may start by itself where the browser allows it to this site; nothing else is granted
     iframe.style.cssText = 'width:100%;height:100%;border:none;display:block;background:#0b0f17';
     iframe.setAttribute('title', 'Sandboxed app: ' + appId);
     iframe.srcdoc = srcdoc;
@@ -3159,7 +3187,7 @@
     // the frame could spoof) — this record IS the enforcement point for
     // store/ws/navigate below.
     if (iframe.contentWindow) {
-      _sandboxFrames.set(iframe.contentWindow, { appId, tokens: _READ_RATE_CAP, lastRefill: Date.now(), permissions: permSet, isTest: !!isTest });
+      _sandboxFrames.set(iframe.contentWindow, { appId, tokens: _READ_RATE_CAP, lastRefill: Date.now(), permissions: permSet, about: about || {}, isTest: !!isTest });
       _sandboxIframes.add(iframe);
       for (const el of _sandboxIframes) if (!el.isConnected) _sandboxIframes.delete(el);
     }
@@ -3639,7 +3667,7 @@
     // /api/woc proxy fetch shell.js already uses successfully elsewhere
     // (see __v3_loadModuleSource above and the sCrypt tx-source fetch below).
     const mlHex = await fetch('/api/woc?path=/tx/'+mlTxid+'/hex').then(r => r.text()).then(t => t.trim().replace(/^"|"$/g,''));
-    let mainTxid = null, mainChunks = null, manifestPermissions = null, price = 0, name = '', icon = '';
+    let mainTxid = null, mainChunks = null, manifestPermissions = null, price = 0, feeCents = 0, dns = '', name = '', icon = '';
     const lq = window.__LQ__;
     if (mlHex && mlHex.length > 10) {
       // extractOpReturn (liquid_fast.html, exposed via __LQ__) reads the actual
@@ -3671,6 +3699,7 @@
         mainTxid = mf.main || null;
         mainChunks = Array.isArray(mf.mainChunks) ? mf.mainChunks.filter(t => typeof t === 'string') : null;
         manifestPermissions = mf.permissions; price = bc.appStore?.price(mf) || 0;
+        feeCents = bc.appStore?.mintFee?.(mf) || 0; dns = String(mf.dnsName || '').toLowerCase();
         name = String(mf.name || '').slice(0, 60); icon = String(mf.icon || '').slice(0, 8);
       }
     }
@@ -3690,7 +3719,7 @@
     // cached at install time — so an installed app is always gated by
     // whatever its pinned ML txid actually declares on-chain right now, never
     // by a value some other code path could have stored more permissively.
-    return { code, mainTxid, mainChunks, price, name, icon, permissions: _parsePermissions(manifestPermissions) };
+    return { code, mainTxid, mainChunks, price, name, icon, permissions: _parsePermissions(manifestPermissions), about: { mlTxid, feeCents, dns } };
   }
 
   // A paid app opens for its author, for who bought it (core.js bc.appStore), and for a free look of five minutes. Everybody else gets the
@@ -3835,17 +3864,29 @@
     if (!modName && page.startsWith('app-')) {
       const appId = page.slice(4);
       const apps = State.get('installedApps') || [];
-      const app = apps.find(a => a.id === appId);
+      let app = apps.find(a => a.id === appId) || (await bc.settings.getInstalledApps().catch(() => [])).find(a => a.id === appId); // a page opened by its link mounts before State has the list
+      const guest = !app?.txid;
+      if (guest) { // a link to an app this person has not installed: the public list knows it, and it opens in the same sandbox
+        main.innerHTML = '<div class="v3-mload"><div class="ml-ico">📦</div><div class="ml-bar"><i></i></div><div class="ml-sub">looking for the app…</div></div>';
+        const list = await bc.data?.fetch?.('apps').catch(() => null);
+        if (seq !== _mountSeq) return;
+        app = Object.hasOwn(list?.apps || {}, appId) ? { ...list.apps[appId], id: appId } : null;
+        if (!app?.txid) {
+          const off = Object.hasOwn(list?.hidden || {}, appId);
+          main.innerHTML = `<div class="v3-fallback"><h2>${off ? 'This app was taken off the store' : list?.apps ? 'There is no such app' : 'The list of apps did not load'}</h2><p style="color:var(--c-text2);font-size:13px">${off ? 'A person looked at a complaint and removed it.' : list?.apps ? 'Check the link. An app that was published a minute ago appears here a little later.' : 'Try again in a minute.'}</p><button class="v3-btn-pri" onclick="__v3.nav('build-app')">See all apps</button></div>`;
+          _currentModule = null; return;
+        }
+      }
       if (app?.txid) {
         main.innerHTML = `<div class="v3-mload">
-          <div class="ml-ico">${app.icon || '📦'}</div>
+          <div class="ml-ico">${_escHtml(app.icon || '📦')}</div>
           <div class="ml-name">${_escHtml(app.name || appId)}</div>
           <div class="ml-bar"><i></i></div>
           <div class="ml-sub">fetching app from blockchain…</div>
         </div>`;
         let loadError = null;
         try {
-          const { code, mainTxid, mainChunks, permissions, price, name, icon } = await _fetchAppCode(app.txid, appId);
+          const { code, mainTxid, mainChunks, permissions, price, name, icon, about } = await _fetchAppCode(app.txid, appId);
           if (seq !== _mountSeq) return;               // the person has gone to another page meanwhile
           // docs/optimization-plan.md § 2.1 — ALL third-party apps run inside a
           // sandbox="allow-scripts" iframe with NO allow-same-origin, so the
@@ -3860,16 +3901,20 @@
           // live in localStorage and are not a trust boundary).
           const displayTag = mainTxid ? mainTxid.slice(0, 12) + '…' : `${(mainChunks||[]).length} chunks`;
           const permsTag = permissions.size ? ` · granted: ${[...permissions].join(', ')}` : '';
-          main.innerHTML = `
-            <div id="v3-app-security-banner" style="display:flex;align-items:center;gap:8px;padding:6px 14px;background:#0f1a10;border-bottom:1px solid #16c78444;font-size:11px;color:#16c78488;flex-shrink:0">
+          main.innerHTML = `<div class="v3-app">
+            <div id="v3-app-security-banner" style="display:flex;align-items:center;gap:8px;padding:6px 14px;background:#0f1a10;border-bottom:1px solid #16c78444;font-size:11px;color:#8fd6b4;flex-shrink:0">
               <span>🔒</span>
               <span>Third-party app — sandboxed iframe. No wallet key or cookie access.${_escHtml(permsTag)}</span>
-              <span style="margin-left:auto;font-family:monospace;color:#16c78444">${displayTag}</span>
+              ${guest ? '<button data-install style="margin-left:auto;flex-shrink:0;background:var(--c-accent);color:#000;font-weight:700;border:none;border-radius:6px;padding:6px 12px;font-size:12px;cursor:pointer">Install</button>' : `<span style="margin-left:auto;font-family:monospace;color:#16c78444">${displayTag}</span>`}
             </div>
-            <div id="v3-mod-container" class="v3-mod-wrap" style="flex:1;min-height:0"></div>`;
+            <div id="v3-mod-container" class="v3-mod-wrap" style="flex:1;min-height:0"></div></div>`;
           const box = _currentContainer = document.getElementById('v3-mod-container');
           _currentModule = null; // lives inside the iframe, not reachable from here
-          await _openApp(box, { appId, mlTxid: app.txid, name: name || app.name, icon: icon || app.icon, price }, () => { box.innerHTML = ''; _mountSandboxedApp(box, appId, mainTxid || app.txid, code, params, permissions); });
+          if (guest) main.querySelector('[data-install]').onclick = async e => { // the app goes on as it is, only the menu gets it
+            const b = e.currentTarget; b.disabled = true;
+            await window.__v3.installApp({ id: appId, appId, txid: app.txid, name: app.name || appId, icon: app.icon || '📦', version: app.version || '', sandboxMode: 'iframe' }).then(() => { b.textContent = 'Installed'; }, () => { b.disabled = false; });
+          };
+          await _openApp(box, { appId, mlTxid: app.txid, name: name || app.name, icon: icon || app.icon, price }, () => { box.innerHTML = ''; _mountSandboxedApp(box, appId, mainTxid || app.txid, code, params, permissions, about); });
           // Taken off the store after a complaint (a person decides, scripts/apps-moderate.mjs): whoever has it still has it, and is told why.
           bc.data?.fetch?.('apps').then(s => {
             const why = Object.hasOwn(s?.hidden || {}, appId) && { rights: 'a complaint about somebody else’s rights', illegal: 'illegal content', fraud: 'deceiving people: do not pay it and do not type any keys into it' }[s.hidden[appId]];
@@ -3884,11 +3929,11 @@
         // next to bc_v3_wif; that path was removed 2026-07-04 and must not
         // come back as a "just this once" escape hatch for load failures.
         main.innerHTML = `<div style="padding:32px;text-align:center">
-          <div style="font-size:32px;margin-bottom:12px">${app.icon || '📦'}</div>
+          <div style="font-size:32px;margin-bottom:12px">${_escHtml(app.icon || '📦')}</div>
           <div style="font-weight:700;font-size:18px;margin-bottom:8px">${_escHtml(app.name)}</div>
           <div style="color:var(--c-red);font-size:13px;margin-bottom:16px">Failed to load app${loadError ? ': ' + _escHtml(loadError) : ''}</div>
           <button onclick="__v3.nav('app-${appId}')" style="background:var(--c-accent);color:#000;font-weight:700;border:none;border-radius:8px;padding:10px 22px;cursor:pointer">Retry</button>
-          <div style="margin-top:12px"><button onclick="__v3.uninstallApp('${appId}')" style="background:transparent;border:1px solid var(--c-border2);color:var(--c-text3);border-radius:6px;padding:5px 12px;font-size:12px;cursor:pointer">Uninstall</button></div>
+          <div style="margin-top:12px"${guest ? ' hidden' : ''}><button onclick="__v3.uninstallApp('${appId}')" style="background:transparent;border:1px solid var(--c-border2);color:var(--c-text3);border-radius:6px;padding:5px 12px;font-size:12px;cursor:pointer">Uninstall</button></div>
         </div>`;
         _currentModule = null;
         return;
@@ -4146,6 +4191,7 @@
     @keyframes v2spin{to{transform:rotate(360deg)}}
     /* Mod wrap */
     #v3 .v3-mod-wrap{min-height:100%}
+    #v3 .v3-app{height:100%;display:flex;flex-direction:column} /* a sandboxed app: its frame takes all the height under the banner, not the 150px a frame has by itself */
     /* Pro-only items */
     #v3 .pro-only{display:none}
     #v3.pro .pro-only{display:flex}
@@ -4757,7 +4803,7 @@
       return { sec, tiles };
     }).filter(Boolean);
     // Append installed third-party apps to the Apps group (same as the sidebar).
-    const installed = (State.get('installedApps') || []).filter(a => a && a.id && !MENU.some(m => m.page === a.id));
+    const installed = (State.get('installedApps') || []).filter(a => a && APP_ID_RE.test(a.id || '') && !MENU.some(m => m.page === a.id));
     if (installed.length) {
       const appsGroup = groups.find(g => g.sec === 'Apps');
       if (appsGroup) for (const a of installed) appsGroup.tiles.push(tile(_escHtml(a.icon || '📦'), (a.name || a.id).slice(0, 14), 'app-' + a.id, ''));
@@ -4919,7 +4965,7 @@ ${foot}
     // the old inline _approvalsView was removed when the two surfaces merged.
     if (page === 'protocol') return _protocolView();
     const label = VIEW_LABELS[page] || page;
-    return `<div class="v3-fallback"><h2>${label}</h2><p style="color:var(--c-text3);font-size:13px">Not yet available in this build.</p></div>`;
+    return `<div class="v3-fallback"><h2>${_escHtml(label)}</h2><p style="color:var(--c-text3);font-size:13px">Not yet available in this build.</p></div>`;
   }
 
   /* ── Protocol info screen ──────────────────────────────────────────────── */
@@ -6837,9 +6883,9 @@ ${foot}
     // unsandboxed preview shortcut, same rule as _mountModule's app-<id>
     // route (docs/plans/third-party-dev-experience-plan.md § 2.2).
     // Build App → Create → Run: unpublished code in the very same frame, so what works there works for the people who install it.
-    mountTestApp(container, code, permissions) {
+    mountTestApp(container, code, permissions, feeCents) {
       if (!container) return;
-      _mountSandboxedApp(container, 'test_app', '', String(code || ''), [], _parsePermissions(permissions), true);
+      _mountSandboxedApp(container, 'test_app', '', String(code || ''), [], _parsePermissions(permissions), { feeCents: bc.appStore?.mintFee?.({ mintFee: { cents: Number(feeCents) } }) || 0 }, true);
     },
     async previewApp(mlTxid, appId, meta = {}) {
       const main = document.getElementById('v3-main');
@@ -6849,31 +6895,31 @@ ${foot}
       const seq = ++_mountSeq;
       const label = meta.name || appId || mlTxid.slice(0, 12);
       main.innerHTML = `<div class="v3-mload">
-        <div class="ml-ico">${meta.icon || '📦'}</div>
+        <div class="ml-ico">${_escHtml(meta.icon || '📦')}</div>
         <div class="ml-name">${_escHtml(label)} (preview)</div>
         <div class="ml-bar"><i></i></div>
         <div class="ml-sub">fetching app from blockchain…</div>
       </div>`;
       const previewAppId = appId || ('preview_' + mlTxid.slice(0, 12));
       try {
-        const { code, mainTxid, mainChunks, permissions, price, name, icon } = await _fetchAppCode(mlTxid, previewAppId);
+        const { code, mainTxid, mainChunks, permissions, price, name, icon, about } = await _fetchAppCode(mlTxid, previewAppId);
         if (seq !== _mountSeq) return;
         const displayTag = mainTxid ? mainTxid.slice(0, 12) + '…' : `${(mainChunks || []).length} chunks`;
         const permsTag = permissions.size ? ` · granted: ${[...permissions].join(', ')}` : '';
-        main.innerHTML = `
-          <div id="v3-app-security-banner" style="display:flex;align-items:center;gap:8px;padding:6px 14px;background:#0f1a10;border-bottom:1px solid #16c78444;font-size:11px;color:#16c78488;flex-shrink:0">
+        main.innerHTML = `<div class="v3-app">
+          <div id="v3-app-security-banner" style="display:flex;align-items:center;gap:8px;padding:6px 14px;background:#0f1a10;border-bottom:1px solid #16c78444;font-size:11px;color:#8fd6b4;flex-shrink:0">
             <span>🔒</span>
             <span>Preview — sandboxed iframe, not installed. No wallet key or cookie access.${_escHtml(permsTag)}</span>
             <span style="margin-left:auto;font-family:monospace;color:#16c78444">${displayTag}</span>
           </div>
-          <div id="v3-mod-container" class="v3-mod-wrap" style="flex:1;min-height:0"></div>`;
+          <div id="v3-mod-container" class="v3-mod-wrap" style="flex:1;min-height:0"></div></div>`;
         const box = _currentContainer = document.getElementById('v3-mod-container');
         _currentModule = null;
-        await _openApp(box, { appId: previewAppId, mlTxid, name: name || meta.name, icon: icon || meta.icon, price }, () => { box.innerHTML = ''; _mountSandboxedApp(box, previewAppId, mainTxid || mlTxid, code, [], permissions); });
+        await _openApp(box, { appId: previewAppId, mlTxid, name: name || meta.name, icon: icon || meta.icon, price }, () => { box.innerHTML = ''; _mountSandboxedApp(box, previewAppId, mainTxid || mlTxid, code, [], permissions, about); });
       } catch (e) {
         if (seq !== _mountSeq) return;
         main.innerHTML = `<div style="padding:32px;text-align:center">
-          <div style="font-size:32px;margin-bottom:12px">${meta.icon || '📦'}</div>
+          <div style="font-size:32px;margin-bottom:12px">${_escHtml(meta.icon || '📦')}</div>
           <div style="font-weight:700;font-size:18px;margin-bottom:8px">${_escHtml(label)}</div>
           <div style="color:var(--c-red);font-size:13px;margin-bottom:16px">Failed to load app: ${_escHtml(e?.message || String(e))}</div>
           <button data-again style="background:var(--c-accent);color:#000;font-weight:700;border:none;border-radius:8px;padding:10px 22px;cursor:pointer">Try again</button>
@@ -10838,6 +10884,7 @@ ${foot}
     'v2data.fetchHistory':         (args) => bc.v2data.fetchHistory(...args),
     'v2data.fetchHistoryWithData': (args) => bc.v2data.fetchHistoryWithData(...args),
     'v2data.fetchTx':              (args) => bc.v2data.fetchTx(...args),
+    'v2data.fetchTxHex':           (args) => /^[0-9a-f]{64}$/.test(args[0]) ? bc.v2data.fetchTxHex(args[0]) : null,
     'util.addressFromHashtag':     (args) => bc.util.addressFromHashtag(...args),
     'util.geoAnchor':              (args) => bc.util.geoAnchor(...args),
     'util.dnsAnchor':              (args) => bc.util.dnsAnchor(...args),
@@ -10859,9 +10906,70 @@ ${foot}
   // the field (or an unrecognized entry in it) grants nothing beyond the base
   // read/outbox bridge above — old manifests published before this existed
   // keep working exactly as before, just without store/ws/navigate.
-  const BC_KNOWN_PERMISSIONS = new Set(['store', 'ws', 'navigate']);
+  const BC_KNOWN_PERMISSIONS = new Set(['store', 'ws', 'navigate', 'nft']);
   function _parsePermissions(raw) {
     return new Set(Array.isArray(raw) ? raw.filter(p => BC_KNOWN_PERMISSIONS.has(p)) : []);
+  }
+
+  // ── bc.nft for apps (permission 'nft') ───────────────────────────────────
+  // An app brings a picture and a name, nothing else: the owner is always the wallet that sends it, and there is no field for an address, a
+  // price or a record. The only payment is the fee the author wrote into the manifest, see _sandboxNftFee. The person sees the picture in the Outbox and sends it, or not. The record names the app in its own field, not as a
+  // collection: a collection would belong to whoever minted first.
+  const BC_NFT_TYPES = { 'image/png': '89504e470d0a1a0a', 'image/jpeg': 'ffd8ff', 'image/gif': '47494638', 'image/webp': '52494646' };
+  const BC_NFT_MAX_BYTES = 95 * 1024, BC_NFT_MAX_WAITING = 5;
+  function _sandboxNftDraft(appId, p) {
+    const type = String(p?.contentType || ''), magic = Object.hasOwn(BC_NFT_TYPES, type) ? BC_NFT_TYPES[type] : '';
+    if (!magic) throw new Error('nft.mint: contentType must be one of ' + Object.keys(BC_NFT_TYPES).join(', '));
+    const b64 = String(p.dataB64 || ''), tooBig = () => new Error(`nft.mint: the picture is over ${BC_NFT_MAX_BYTES / 1024} KB`);
+    if (b64.length > BC_NFT_MAX_BYTES * 1.4) throw tooBig();
+    let hex = ''; try { hex = Array.from(atob(b64), c => c.charCodeAt(0).toString(16).padStart(2, '0')).join(''); } catch { throw new Error('nft.mint: dataB64 is not base64'); }
+    if (hex.length / 2 > BC_NFT_MAX_BYTES) throw tooBig();
+    if (!hex.startsWith(magic)) throw new Error('nft.mint: the data is not ' + type);
+    const name = [...String(p.name || '').normalize('NFC').replace(/[\u0000-\u001f\u007f-\u009f\u200e\u200f\u2028-\u202e\u2066-\u2069|]/g, ' ').replace(/\s+/g, ' ').trim()].slice(0, 60).join('').trim() || 'Untitled';
+    return {
+      id: 'app_nft_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8), label: `Make an NFT: “${name}”`, type: 'tx',
+      plannedActionKind: 'ordinal_inscribe', source: 'app:' + appId, step: appId + ':nft_mint', appId, sats: 2, fee: '≈ ' + Math.ceil((hex.length / 2 + 700) * 0.1 + 400) + ' sat',
+      anchors: ['#MINT'], meta: { action: 'nft_mint', name, contentType: type, contentHex: hex, record: `ORD|MINT|${name}||${appId}` },
+    };
+  }
+  // The author's fee for every NFT made in the app (manifest `mintFee: { cents }`). The app itself has no say: the cents are read from its
+  // manifest on the chain, the money goes to whoever signed that manifest, the rate is the site's own quote.
+  async function _sandboxNftFee(about, isTest) {
+    const cents = Number(about?.feeCents) || 0; if (!cents) return { cents: 0, sats: 0, to: '' };
+    if (!isTest) {
+      about.author = about.author || await bc.v2data.fetchTxHex(about.mlTxid).then(h => (h ? bc.txEnvelope.provenSender(h) : null)).catch(() => null);
+      if (!about.author) throw new Error('the author of this app could not be read, try again in a minute');
+      if (about.author === bc.wallet?.getAddress?.()) return { cents: 0, sats: 0, to: about.author };   // one's own app
+    }
+    if (!window.bc_pay) { await _loadModule('pay-core').catch(() => {}); await _loadModule('oracle-rabin').catch(() => {}); }   // an app opened by its link is the first page
+    const { sats } = await bc.pay.priceOf({ ccy: 'USD', priceMinor: cents });
+    if (!(sats >= 1000 && sats <= 5000000)) throw new Error('the exchange rate looks wrong, try again later');
+    return { cents, sats, to: about.author || '' };
+  }
+  // The link that opens the app with this NFT. The short name only when it really leads to this app.
+  async function _sandboxNftLink(appId, about, txid) {
+    const name = about?.dns || '';
+    if (/^[a-z0-9-]{1,63}$/.test(name) && !about.dnsOk) about.dnsOk = await Promise.race([bc.dns.resolve(name).then(s => s?.status === 'ACTIVE' && s.targetType === 'app' && s.targetRef === appId, () => false), new Promise(r => setTimeout(r, 5000, false))]);
+    return location.origin + (about?.dnsOk ? '/d/' + name : '/a/' + appId) + '/' + txid;
+  }
+  async function _sandboxNft(appId, op, data, about = {}) {
+    if (op === 'fee') return _sandboxNftFee(about).then(({ cents, sats }) => ({ cents, sats }));
+    const mine = x => x && x.source === 'app:' + appId && x.meta?.action === 'nft_mint';
+    if (op === 'mint') {
+      if (!bc.wallet?.isConnected?.()) throw new Error('nft.mint: no wallet is connected');
+      const draft = _sandboxNftDraft(appId, data), fee = await _sandboxNftFee(about);
+      if (fee.sats) { draft.sats += fee.sats; draft.label += ` · ${fee.cents}¢ to the author of the app`; draft.meta.payTo = { address: fee.to, satoshis: fee.sats }; draft.meta.payFor = `${fee.cents}¢ to the author of the app this was made in`; }
+      if ((await bc.outbox.listPending()).filter(mine).length >= BC_NFT_MAX_WAITING) throw new Error(`nft.mint: ${BC_NFT_MAX_WAITING} pictures of this app already wait in the Outbox. Send or remove them first`);
+      await bc.outbox.addDraft(draft); _updateFooter();
+      return { id: draft.id };
+    }
+    if (op === 'status') {
+      const id = String(data?.id || ''), item = await bc.outbox.get(id), done = (bc.txHistory?.list?.() || []).find(x => x.id === id && x.status === 'sent');
+      const txid = mine(done) ? done.txid : mine(item) ? item.txid || null : null;
+      if (txid) return { status: mine(done) ? 'sent' : item.status, txid, link: await _sandboxNftLink(appId, about, txid) };
+      return mine(item) ? { status: item.status, txid: null } : null;
+    }
+    throw new Error('Unknown nft op: ' + op);
   }
 
   /* ── App registration + generic outbox bridge from iframes ────────────── */
@@ -10976,6 +11084,25 @@ ${foot}
         }
         reply(null, 'Unknown store op: ' + op);
       } catch (e) { reply(null, e?.message || String(e)); }
+      return;
+    }
+
+    if (msg.type === 'BC_NFT_REQUEST') {
+      const reply = (result, error) => evt.source?.postMessage?.({ type: 'BC_NFT_RESPONSE', id: msg.id, result, error }, _replyTarget);
+      if (!isSandboxed) return reply(null, 'the nft bridge is for sandboxed apps');
+      if (!_frameMeta.permissions.has('nft')) return reply(null, "Permission not granted: 'nft' (declare it in the ML manifest's permissions array)");
+      if (!_takeReadToken(_frameMeta)) return reply(null, 'Rate limit exceeded — too many requests, slow down');
+      if (_frameMeta.isTest) { // Build App → Run: checked like the real thing, shown there, not queued
+        try {
+          if (msg.op === 'fee') { _sandboxNftFee(_frameMeta.about, true).then(f => reply({ cents: f.cents, sats: f.sats }), e => reply(null, e.message)); return; }
+          if (msg.op !== 'mint') return reply({ status: 'test', txid: null });
+          const d = _sandboxNftDraft(_frameMeta.appId, msg.data), c = _frameMeta.about.feeCents; if (c) d.label += ` · ${c}¢ to the author of the app`;
+          window.dispatchEvent(new CustomEvent('bc:app:test', { detail: { appId: _frameMeta.appId, kind: 'draft', message: '', line: 0, label: d.label, record: d.meta.record } }));
+          reply({ id: 'test' });
+        } catch (e) { reply(null, e?.message || String(e)); }
+        return;
+      }
+      _sandboxNft(_frameMeta.appId, msg.op, msg.data, _frameMeta.about).then(x => reply(x), e => reply(null, e?.message || String(e)));
       return;
     }
 

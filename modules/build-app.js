@@ -21,6 +21,7 @@
     { id: 'store',    label: 'Keep data between visits', desc: 'Up to 128 KB in this browser, seen by this app only (bc.store).' },
     { id: 'ws',       label: 'Live updates', desc: 'Hears at once about new records at the addresses it names (bc.ws.watchAnchor). Your messages stay out of reach.' },
     { id: 'navigate', label: 'Open other pages', desc: 'May take you to another page of this site (ctx.navigate).' },
+    { id: 'nft',      label: 'Offer pictures as NFTs', desc: 'Puts a picture in your Outbox; it becomes your NFT when you send it (bc.nft.mint). The app cannot change the owner. If its author asks a fee per NFT, you see it before you send.' },
   ];
 
   // Technical requirements spec — embedded in module, accessible via meta.spec
@@ -102,6 +103,7 @@ parent page, promise-based; writes always go through the user's Outbox):
   ctx.bitclaw.v2data.fetchHistory(address)
   ctx.bitclaw.v2data.fetchHistoryWithData(address, opts)   // history + decoded OP_RETURN in one round trip
   ctx.bitclaw.v2data.fetchTx(txid)
+  ctx.bitclaw.v2data.fetchTxHex(txid)        // raw transaction as hex, or null: how to read an NFT's file back
   ctx.bitclaw.util.addressFromHashtag(tag)   // fixed tags ONLY — see section 5
   ctx.bitclaw.util.geoAnchor(hash4)          // collision-safe geo anchor (async)
   ctx.bitclaw.util.dnsAnchor(name)           // collision-safe DNS anchor (async)
@@ -154,6 +156,27 @@ modules too, there's no round trip to fail):
                                   // takes effect while your app is still the
                                   // active route)
 
+  "permissions": ["nft"]
+    ctx.bitclaw.nft.mint({ name, contentType, dataB64 })  → Promise<{ id }>
+    // One picture → one 1Sat NFT. Queued in the user's Outbox, where they see
+    // the picture; nothing exists until they send it, and it always comes to
+    // their own wallet: there is no field for an owner or a payment. Your fee is
+    // mintFee in the manifest (section 3); the shell adds it to the draft.
+    // image/png, jpeg, gif or webp, up to 95 KB. At most 5 waiting at once.
+    // The NFT's page then links back to your app: /a/<appId>/<txid>_0, which
+    // is ctx.params[0] in mount().
+    ctx.bitclaw.nft.status(id)   → Promise<{ status, txid } | null>
+    // For your own drafts only. txid appears once it is sent, the NFT is
+    // <txid>_0. With it comes link: the address that opens your app with this
+    // NFT, 1bitclaw.com/d/<your name>/<txid> when your DNS name leads to the
+    // app, else /a/<appId>/<txid>. null = the user removed the draft.
+    ctx.bitclaw.nft.fee()        → Promise<{ cents, sats }>
+    // Your fee per NFT at today's rate, to show on the button. Zeros = no fee,
+    // or the user is the author.
+
+  Sound: a link opens your app without a touch, and browsers start audio only
+  after one. Try AudioContext.resume(); if state is not 'running', ask for a tap.
+
 Still no-op / unavailable, permission or not:
   ctx.eventBus                        no-ops (logs one console.warn)
   window.localStorage / cookies       throws SecurityError (opaque origin —
@@ -184,10 +207,15 @@ Optional:
   module       string   Name to register in window.BitClawV2Modules (used by shell dynamic loader)
   requires     string[] Builtin modules to preload: ['mindmap','taskboard','dns',...]
                         liquid_fast uses this for smart preload when /d/<name> opens your app
-  permissions  string[] Subset of ["store","ws","navigate"] — see section 2. Absence
+  permissions  string[] Subset of ["store","ws","navigate","nft"] — see section 2. Absence
                         (or an old manifest published before this existed) = base
                         bridge only. Shown to users in the Install confirmation
                         dialog before they install, so only declare what you use.
+  mintFee      object   { cents: 1 } — your fee for every NFT made in the app
+                        (permission "nft"): whole US cents, 1 to 50, paid by the
+                        same transaction straight to the address that signed the
+                        manifest. The rate is the site's signed quote; the user
+                        sees the amount in the Outbox. You pay nothing yourself.
   price        object   { sats: 100 } — asked once, paid straight to the address
                         that signed the manifest; the site takes nothing. Without
                         a payment the shell shows a card with the price instead of
@@ -229,7 +257,9 @@ After publishing ML manifest to #APPS:
    unsandboxed page, no matter how big your app is.
 
 app-{id} route → ctx.params available → deep links INTO your app work:
-  /v3/app-my-module/itemId  → ctx.params = ['itemId']
+  /a/<appId>/itemId  → ctx.params = ['itemId']
+The link works for people who have not installed your app too: it opens in the
+same sandbox, with an Install button above it.
 (ctx.navigate/setParams need the "navigate" permission — see section 2 —
 without it your app can only read its initial params on mount, not push the
 user to a different route.)
@@ -534,7 +564,7 @@ opens your app for anyone.
       try {
         const parts = text.split('|');
         const appId = parts[1], manifest = JSON.parse(parts.slice(4).join('|'));
-        if (!appId || !manifest.name) continue;
+        if (!/^[\w.-]{1,80}$/.test(appId || '') || !manifest.name) continue;   // the id goes into addresses and markup
         const _bc = bc(), signer = await _bc.txEnvelope.provenSender(await _bc.v2data.fetchTx(txid));
         if (!signer) continue;
         const owner = byId.get(appId)?.authorAddr;
@@ -736,6 +766,7 @@ opens your app for anyone.
   let _hidden = {};       // appId → reason: taken off the list by a person after a complaint (infra/lib/apps-moderate.mjs)
   const HIDDEN_WHY = { rights: 'a complaint about somebody else’s rights', illegal: 'illegal content', fraud: 'deceiving people' };
   const _price = app => bc()?.appStore?.price(app) || 0;
+  const _fee = app => bc()?.appStore?.mintFee?.(app) || 0;
   const _priceTag = app => _price(app) ? `<span title="Paid once, straight to the author" style="background:rgba(88,166,255,.15);color:var(--c-blue,#58a6ff);border-radius:99px;padding:1px 8px;font-size:11px;font-weight:700">${_price(app)} sats</span>` : '';
   let _search = '';
   let _category = '';     // '' = all
@@ -845,7 +876,7 @@ opens your app for anyone.
       if (!name) return;
       _dnsResolveCached(name).then(state => {
         if (!chip.isConnected) return;
-        const verified = state?.status === 'OWNED' && state?.targetRef === txid;
+        const verified = state?.status === 'ACTIVE' && (state.targetType === 'app' ? state.targetRef === chip.dataset.app : state.targetRef === txid);
         chip.innerHTML = _dnsBadgeHtml(name, verified);
       });
     });
@@ -882,7 +913,7 @@ opens your app for anyone.
     // rendered as a neutral chip first, then upgraded async by
     // _verifyDnsBadges() once bc.dns.resolve confirms/denies the claim.
     const dnsChip = app.dnsName
-      ? `<span class="v3ab-dns-chip" data-dns="${_esc(app.dnsName)}" data-txid="${txid}" style="font-size:10px;color:var(--c-text3,#6b7280)">🌐 ${_esc(app.dnsName)}.bit <span style="opacity:.6">…</span></span>`
+      ? `<span class="v3ab-dns-chip" data-dns="${_esc(app.dnsName)}" data-app="${id}" data-txid="${txid}" style="font-size:10px;color:var(--c-text3,#6b7280)">🌐 ${_esc(app.dnsName)}.bit <span style="opacity:.6">…</span></span>`
       : '';
 
     // overlay_roadmap.md #3 — ML manifest.contracts[] declares sCrypt deps
@@ -973,7 +1004,7 @@ opens your app for anyone.
         <div class="v3ab-hint" style="margin-bottom:6px">Runs in a closed frame: it cannot see your key or this site’s data. Anything it wants to publish waits for you in the Outbox.</div>
         ${(app.hijackAttempts || 0) > 0 ? `<div style="font-size:11px;margin-bottom:6px;background:rgba(248,81,73,.08);border:1px solid rgba(248,81,73,.3);border-radius:6px;padding:6px 10px;color:var(--c-red,#f85149)">⚠ ${app.hijackAttempts} republish attempt(s) for this appId from a different address were rejected (anti-hijack). You are seeing the original author's version.</div>` : ''}
         ${(app.installs || 0) > 0 ? `<div style="font-size:12px;margin-bottom:6px;color:var(--c-text2,#8b949e)">⬇ ${app.installs} anonymous install ping${app.installs > 1 ? 's' : ''}</div>` : ''}
-        <div id="v3ab-dns-badge-${id}" class="v3ab-dns-chip" data-dns="${_esc(app.dnsName || '')}" data-txid="${txid}" style="font-size:12px;margin-bottom:6px">${app.dnsName ? `🌐 ${_esc(app.dnsName)}.bit <span style="color:var(--c-text3,#6b7280)">(checking…)</span>` : ''}</div>
+        <div id="v3ab-dns-badge-${id}" class="v3ab-dns-chip" data-dns="${_esc(app.dnsName || '')}" data-app="${id}" data-txid="${txid}" style="font-size:12px;margin-bottom:6px">${app.dnsName ? `🌐 ${_esc(app.dnsName)}.bit <span style="color:var(--c-text3,#6b7280)">(checking…)</span>` : ''}</div>
         <div style="background:var(--c-bg2,#161b22);border:1px solid var(--c-border,#30363d);border-radius:8px;padding:10px 12px;font-size:11px;font-family:monospace;color:var(--c-text3,#6b7280);margin:10px 0">
           <div>ML manifest: ${txid ? `<a href="https://whatsonchain.com/tx/${txid}" target="_blank" rel="noopener" style="color:var(--c-blue,#58a6ff)">${txid.slice(0,16)}…</a>` : '—'}</div>
           <div>Main module: ${mainRef}</div>
@@ -994,6 +1025,7 @@ opens your app for anyone.
           ${txid ? `<button class="v3ab-btn v3ab-btn--ghost" onclick="__v3ab_boostApp(${jTx},${jName})">⚡ Boost</button>` : ''}
         </div>
         ${_price(app) ? `<div class="v3ab-hint" style="margin-top:10px">Paid once, straight to the author, later versions included. You can look for 5 minutes before paying.${app.sales ? ` Bought from ${app.sales} address${app.sales > 1 ? 'es' : ''}.` : ''}</div>` : ''}
+        ${_fee(app) ? `<div class="v3ab-hint" style="margin-top:10px">For every NFT made in it the author gets ${_fee(app)}¢. You see the payment before you send.</div>` : ''}
         ${_versionsHtml(app)}
         <div class="v3ab-bar" style="margin-top:12px"><button class="v3ab-btn v3ab-btn--ghost" onclick="__v3ab_report(${jId})">Report this app</button></div>
         ${txid ? `
@@ -1524,9 +1556,9 @@ opens your app for anyone.
     const app = _myApps.find(a => a.appId === appId) || _findApp(appId);
     if (!app) return;
     const refs = Array.isArray(app.mainChunks) && app.mainChunks.length ? app.mainChunks : [app.main].filter(Boolean);
-    const known = new Set(['name','icon','description','version','color','category','dnsName','authorPfId','authorAddr','main','mainChunks','permissions','contracts','appId','id','txid','ts','lockSats','expiresAt','hijackAttempts','installs','price','sales','versions']);
+    const known = new Set(['name','icon','description','version','color','category','dnsName','authorPfId','authorAddr','main','mainChunks','permissions','contracts','appId','id','txid','ts','lockSats','expiresAt','hijackAttempts','installs','price','mintFee','sales','versions']);
     _form = { ..._blank(), appId, name: app.name || '', icon: app.icon || '', desc: app.description || '', cat: app.category || '', color: app.color || '', dns: app.dnsName || '',
-      ver: String(app.version || '1.0').replace(/(\d+)(?!.*\d)/, n => String(+n + 1)), author: app.authorPfId || '', main: refs.join(', '), perms: app.permissions || [], price: String(_price(app) || ''),
+      ver: String(app.version || '1.0').replace(/(\d+)(?!.*\d)/, n => String(+n + 1)), author: app.authorPfId || '', main: refs.join(', '), perms: app.permissions || [], price: String(_price(app) || ''), fee: String(_fee(app) || ''),
       contracts: (app.contracts || []).map(c => c?.name).filter(Boolean).join(', '),
       extras: Object.entries(app).filter(([k, v]) => !known.has(k) && /^[0-9a-f]{64}$/i.test(v)).map(([key, txid]) => ({ key, txid })) };
     _saveForm(); window.__v3ab_setTab('create');
@@ -1548,7 +1580,7 @@ opens your app for anyone.
   // carried transaction ids between them by hand.
   const DRAFT_KEY = 'bc_v3_app_draft', PUB_KEY = 'bc_v3_app_publish';
   const CHUNK_LIMIT = 90_000;   // bytes per record: the transaction stays under ~100 KB
-  const _blank = () => ({ code: '', baseCode: '', moduleId: '', appId: '', name: '', icon: '', desc: '', ver: '1.0', cat: '', color: '', dns: '', author: '', main: '', contracts: '', price: '', perms: [], extras: [] });
+  const _blank = () => ({ code: '', baseCode: '', moduleId: '', appId: '', name: '', icon: '', desc: '', ver: '1.0', cat: '', color: '', dns: '', author: '', main: '', contracts: '', price: '', fee: '', perms: [], extras: [] });
   let _form = (() => { try { return { ..._blank(), ...JSON.parse(localStorage.getItem(DRAFT_KEY) || '{}') }; } catch { return _blank(); } })();
   let _saveT = 0;
   let _draftUnsaved = false;   // the browser refused to keep the form (storage full): then leaving the page asks first
@@ -1658,6 +1690,7 @@ opens your app for anyone.
         ${_field('What it does', `<textarea id="v3ab-desc" class="v3ab-textarea" maxlength="200" placeholder="One or two sentences for people who have never seen it" oninput="__v3ab_f('desc',this.value)">${_esc(_form.desc)}</textarea>`)}
         ${_field('Category', `<select id="v3ab-cat" class="v3ab-input" onchange="__v3ab_f('cat',this.value)" oninput="__v3ab_f('cat',this.value)"><option value="">not chosen</option>${CATEGORIES.map(x => `<option value="${x}"${_form.cat === x ? ' selected' : ''}>${x}</option>`).join('')}</select>`)}
         ${_field('Price in sats', _inp('v3ab-price', 'price', 'empty = free', 'type="number" min="0" step="1" inputmode="numeric"'), 'Paid once, straight to your address; the site takes nothing. People can look for 5 minutes first. Everything on the chain is public, so somebody determined can read the code without paying.')}
+        <div id="v3ab-fee-row"${_form.perms.includes('nft') ? '' : ' hidden'}>${_field('Your fee for every NFT, in cents', _inp('v3ab-fee', 'fee', 'empty = no fee', 'type="number" min="0" max="50" step="1" inputmode="numeric"'), 'Paid straight to your address by the transaction that makes the NFT. Up to 50 cents.')}</div>
         <div class="v3ab-field"><div class="v3ab-label">What it may do besides reading the chain and making drafts. People see this before they install.</div>
           ${PERMISSION_DEFS.map(p => `<label style="display:flex;gap:8px;align-items:flex-start;font-size:13px;cursor:pointer"><input type="checkbox" id="v3ab-perm-${p.id}"${_form.perms.includes(p.id) ? ' checked' : ''} onchange="__v3ab_perm('${p.id}',this.checked)" style="margin-top:3px"><span>${_esc(p.label)}<span class="v3ab-hint" style="display:block">${_esc(p.desc)}</span></span></label>`).join('')}
         </div>
@@ -1682,7 +1715,7 @@ opens your app for anyone.
   }
 
   window.__v3ab_f = (key, v) => { if (!(key in _blank())) return; _form[key] = v; _saveSoon(); window.__v3ab_previewML(); };
-  window.__v3ab_perm = (id, on) => { _form.perms = PERMISSION_DEFS.map(p => p.id).filter(x => x === id ? on : _form.perms.includes(x)); _saveSoon(); window.__v3ab_previewML(); };
+  window.__v3ab_perm = (id, on) => { _form.perms = PERMISSION_DEFS.map(p => p.id).filter(x => x === id ? on : _form.perms.includes(x)); const r = $('v3ab-fee-row'); if (r) r.hidden = !_form.perms.includes('nft'); _saveSoon(); window.__v3ab_previewML(); };
   window.__v3ab_new = async () => { if (_form.code && _form.code !== _form.baseCode && !(await _confirmAsync('Clear this page? The code on it is not published.'))) return; _form = _blank(); _saveForm(); _render(); };
   window.__v3ab_sample = async () => { if (_form.code.trim() && !(await _confirmAsync('Replace the code on this page with the example?'))) return; _setCode(SAMPLE); _renderCreate(); };
   window.__v3ab_ask = wish => {
@@ -1787,7 +1820,7 @@ opens your app for anyone.
     };
     window.addEventListener('bc:app:test', on);
     _testOff = () => { window.removeEventListener('bc:app:test', on); _testOff = null; };
-    window.__v3.mountTestApp(frame, _form.code, _form.perms);
+    window.__v3.mountTestApp(frame, _form.code, _form.perms, _form.perms.includes('nft') ? _form.fee : 0);
   };
 
   // ── Publish ─────────────────────────────────────────────────────────────────
@@ -1803,6 +1836,7 @@ opens your app for anyone.
     if (contracts.length) m.contracts = contracts.map(name => ({ name, role: 'contract' }));
     if (f.perms.length) m.permissions = [...f.perms];
     if (+f.price > 0) m.price = { sats: Math.floor(+f.price) };
+    if (+f.fee > 0 && f.perms.includes('nft')) m.mintFee = { cents: Math.floor(+f.fee) };
     for (const x of f.extras) if (/^[\w-]{1,40}$/.test(x.key) && /^[0-9a-f]{64}$/i.test(x.txid) && !(x.key in m)) m[x.key] = x.txid;
     return m;
   }
@@ -1847,6 +1881,7 @@ opens your app for anyone.
     const m = _manifest(), refs = _refs(_form.main), f = _form, _bc = bc();
     if (!m.name) return say('Give the app a name.');
     if (f.price && !(Number.isInteger(+f.price) && +f.price >= 0 && +f.price <= 1e8)) return say('The price is a whole number of sats, up to 100 000 000.');
+    if (f.fee && f.perms.includes('nft') && !(Number.isInteger(+f.fee) && +f.fee >= 0 && +f.fee <= 50)) return say('The fee per NFT is a whole number of cents, up to 50.');
     if (!_bc?.outbox) return say('Outbox not available');
     const unchanged = refs.length && f.appId && (!f.code.trim() || f.code === f.baseCode);
     const useRefs = refs.length && (unchanged || !f.appId);      // ids typed by hand win over the text of a new app; an edited app sends its new code
@@ -2131,8 +2166,14 @@ opens your app for anyone.
     const mlTxid = txid || (await _promptAsync('Enter your ML manifest txid (from Outbox history):'));
     if (!mlTxid || !/^[0-9a-f]{64}$/i.test(mlTxid)) { _toast('Valid txid required'); return; }
     try {
-      await _bc.dns.register(name, 'manifest', mlTxid, 365);
-      _toast(`✓ DNS registration for ${name}.bit queued → Outbox\n1bitclaw.com/d/${name} will open your app after broadcast.`);
+      // The name points at the app, not at one version of it: an update needs no new record.
+      const p = _pub(), app = [..._myApps, ..._apps].find(a => a.txid === mlTxid || a.versions?.some(v => v.txid === mlTxid)), appId = app?.appId || (p?.mlTxid === mlTxid ? p.appId : '');
+      if (!appId) { _toast('This app is not in the list yet. Try again in a few minutes.'); return; }
+      const taken = await _bc.dns.resolve(name).catch(() => null), me = _bc.wallet?.getAddress?.();
+      if (!taken) { _toast('It could not be checked whether the name is free. Try again in a minute.'); return; }
+      if (taken.status !== 'AVAILABLE' && taken.status !== 'EXPIRED' && (taken.owner || taken.ownerAddr) !== me) { _toast(`${name} belongs to somebody else. Choose another name in the description of the app.`); return; }
+      await _bc.dns[taken.status === 'ACTIVE' ? 'update' : 'register'](name, 'app', appId);
+      _toast(`✓ ${name}.bit is in the Outbox. After you send it, 1bitclaw.com/d/${name} opens your app.`);
     } catch(e) { _toast('Error: ' + (e?.message || e)); }
   };
 
@@ -2377,6 +2418,7 @@ opens your app for anyone.
     dnsName: '#v3ab-dns',
     author: '#v3ab-author',
     price: '#v3ab-price',
+    nftFeeCents: '#v3ab-fee',
     mainModule: '#v3ab-main',
     contracts: '#v3ab-contracts',
     // `code` is the module source, `moduleId` its CD| id —

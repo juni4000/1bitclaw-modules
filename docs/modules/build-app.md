@@ -7,6 +7,8 @@ Publish JavaScript apps to the blockchain, browse apps other people published, a
 - App code is stored on chain as `CD|` records, split into ≤90 KB chunks. An app is described by an `ML|` manifest (name, icon, category, version, main module txid, permissions), sent with 1 sat to `#APPS` so it is listed.
 - Installed third-party apps run in a locked-down sandboxed iframe with a small message bridge, not with the site's full internal API. The developer portal (`/dev/`) documents that API.
 - Apps can be boosted (`ATP2`, satoshis locked in a contract and returned) to rank higher.
+- An app with the permission `nft` may ask a fee for every NFT made in it (`mintFee: {"cents": 1}` in the manifest, field `nftFeeCents`, whole cents, 1 to 50): the site adds the payment to the author's address to the draft, the person sees it in the Outbox.
+- A web name (`dnsName`) is registered after publishing, with the button on the page. Then 1bitclaw.com/d/<name> opens the app, and 1bitclaw.com/d/<name>/<txid> opens it with an NFT made in it.
 - An app may have a price (`price: {"sats": 100}` in the manifest): paid once, straight to the author, later versions included; anybody may look for 5 minutes first. The code of every app is public on the chain, so the price is a door, not a lock.
 - The last 10 versions of an app can be installed from its page. "Report this app" goes to a person who can take the app off the list.
 - An app belongs to the address that signed its first record; only that address can update it.

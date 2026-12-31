@@ -987,6 +987,7 @@ if (!bc.store) {
         // up — a sent/failed history row only ever needs the txid/label/
         // summary for display.
         const { rawTxHex: _drop, lockingScriptHex: _drop2, initState: _drop3, ...metaLight } = draft.meta || {};
+        if (String(metaLight.contentHex || '').length > 20000) delete metaLight.contentHex; // a minted picture, up to 190 KB as text: it is on the chain
         const entry = {
           id: draft.id, txid: txid || null, status, error,
           label:   draft.label   || '—',
@@ -1100,6 +1101,7 @@ if (!bc.store) {
         const apps = s.installed_apps || [];
         // Fix: check both id and appId fields (build-app historically used appId)
         const appKey = app.id || app.appId;
+        if (!/^[\w.-]{1,80}$/.test(appKey || '')) throw new Error('this app has an id the site cannot use');   // it goes into the menu's markup
         const idx = apps.findIndex(a => (a.id || a.appId) === appKey);
         // sandboxMode is ALWAYS 'iframe' (docs/optimization-plan.md § 2.1).
         // The legacy direct-injection path was removed from v3-shell.js on
@@ -9727,7 +9729,7 @@ if (!bc.dns) {
           // /d/gas-station → discover tag-view: the paid, root-pretty URL for a tag
           if (nav) nav('discover', ['tag', targetRef]); else window.__v3?.nav?.('discover');
         } else if (targetType === 'app') {
-          if (nav) nav('app-' + targetRef); else window.__v3?.nav?.('app-' + targetRef);
+          if (nav) nav('app-' + targetRef, ctx?.params || []); else window.__v3?.nav?.('app-' + targetRef);
         } else if (targetType === 'url') {
           // External redirect — any URL
           const href = targetRef.startsWith('http') ? targetRef : 'https://' + targetRef;
@@ -11727,6 +11729,8 @@ if (!bc.lightIndex) bc.lightIndex = (() => {
     const _setBuy = (id, v) => { try { localStorage.setItem(BUYS, JSON.stringify({ ..._buys(), [id]: { ..._buys()[id], ...v } })); } catch {} };
     bc.appStore = {
       price: m => { const n = m?.price?.sats ?? m?.price; return Number.isSafeInteger(n) && n > 0 ? n : 0; },
+      // What the author asks for every NFT made in the app: whole US cents, 1 to 50 (manifest `mintFee: { cents }`). Anything else is no fee.
+      mintFee: m => { const n = m?.mintFee?.cents; return Number.isSafeInteger(n) && n > 0 && n <= 50 ? n : 0; },
       startTrial(appId) { _setBuy(appId, { trialAt: Date.now() }); },
       async access({ appId, mlTxid, price }) {
         const me = bc.wallet?.getAddress?.() || '', mine = _buys()[appId] || {}, prefix = `APP_BUY|1|${appId}|`; let unsure = false;

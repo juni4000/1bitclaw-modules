@@ -1312,8 +1312,20 @@
     return `<div class="v3ob-card${extraClass}" id="v3ob-card-${eid}">${headerHtml}${errorHtml}${detailHtml}</div>`;
   }
 
+  /** The picture an NFT draft is about to publish: nobody should send one unseen. */
+  function _pictureOf(item) {
+    const m = item.plannedActionKind === 'ordinal_inscribe' && !['sent', 'rejected'].includes(item.status) ? item.meta || {} : {};
+    if (!/^image\/(png|jpeg|gif|webp)$/.test(m.contentType || '') || !/^([0-9a-f]{2})+$/.test(m.contentHex || '')) return '';
+    let bin = ''; for (let i = 0; i < m.contentHex.length; i += 2) bin += String.fromCharCode(parseInt(m.contentHex.substr(i, 2), 16));
+    return `<img alt="The picture of this NFT" src="data:${m.contentType};base64,${btoa(bin)}" style="display:block;width:min(100%,280px);border-radius:4px;margin:0 0 10px">`;
+  }
+  /** Who else is paid by an NFT draft, and how much: the author's fee of the app it was made in, the price of a seed. */
+  function _payeeOf(item) {
+    const p = item.plannedActionKind === 'ordinal_inscribe' ? item.meta?.payTo : null; if (!p?.address) return '';
+    return `<div><div class="v3ob-section-label">Payment</div><div style="font-size:13px;line-height:1.5;overflow-wrap:anywhere">${_esc(Number(p.satoshis).toLocaleString('en-US'))} sat${item.meta.payFor ? ', ' + _esc(item.meta.payFor) : ''}<br><span style="color:var(--c-text2)">to ${_esc(p.address)}</span></div></div>`;
+  }
   function _renderExpanded(item) {
-    let html = '<div class="v3ob-expanded">';
+    let html = '<div class="v3ob-expanded">' + _pictureOf(item) + _payeeOf(item);
 
     // Full raw record
     if (item.record) {
