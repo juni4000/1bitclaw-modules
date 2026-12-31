@@ -2270,6 +2270,8 @@
         // A Tamagotchi contract step (tgStep / tgRoll / tgPrice / tgBuy / tgGive / tgHeir): binary body, no '|' fields.
         // Any transaction of the pet's chain opens the pet (the page follows the chain to its current state).
         if (decoded && /^tg(Step|Roll|Price|Buy|Give|Heir)/.test(decoded)) { Router.navigate('tamagotchi', false, [txid]); return; }
+        // A paint or a rent of a Pixel plot: 'UPDATE_49PX_PLOT261' or 'RENT_P3_1BLK', a comment may follow. It opens the picture at that plot.
+        const plot = /^(?:UPDATE_\d+PX_PLOT|RENT_P)(\d{1,3})(?!\d)/.exec(decoded || ''); if (plot && +plot[1] < 625) { Router.navigate('pixel', false, [String(+plot[1])]); return; }
         if (!decoded || !decoded.includes('|')) continue;
         const type = decoded.split('|')[0];
         const parts = decoded.split('|');
@@ -2475,6 +2477,11 @@
         if (/^image\/(png|jpeg|webp|gif)$/.test(_parseInscription1Sat(hex)?.contentType || '')) { Router.navigate('nft', false, ['i', txid + '_' + i]); return; }
         Router.navigate('contracts', false, ['token', txid + '_' + i]); return;
       }
+    } catch {}
+    // The transactions that put the 625 plots of Pixel on the chain carry no text: the list of plots names them.
+    try {
+      const p = (await (await fetch('/pixel-board/deployed_plots/pixelplot28_mainnet.json')).json()).find(x => x.txid === txid.toLowerCase());
+      if (p) { Router.navigate('pixel', false, [String(p.index)]); return; }
     } catch {}
     // Unrecognized TX type → discover 'item' view (centers the map on the record
     // and opens its popup). A bare [txid] param used to be silently ignored by
