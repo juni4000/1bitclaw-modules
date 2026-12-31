@@ -11786,6 +11786,9 @@ if (!bc.lightIndex) bc.lightIndex = (() => {
     // by the buyer, and the same transaction pays the author at least the price of the manifest it names. Bought once, all later versions are
     // included. This is a door, not a lock: the code of an app is public on the chain. The shell asks access() before it opens an app.
     const BUYS = 'bc_v3_app_buys', TRIAL_MS = 5 * 60000;
+    // The least a purchase must have paid under a manifest: { sats, cents, trial } or plain sats. For a price in cents the rate of that day is not
+    // on record, so it is 100 sats per cent, the lowest rate quote() accepts: somebody who paid honestly is never asked again.
+    const _least = t => typeof t === 'number' ? t : t?.cents ? t.cents * 100 : t?.sats || 0;
     const _buys = () => { try { return JSON.parse(localStorage.getItem(BUYS) || '{}') || {}; } catch { return {}; } };
     const _owners = new Map();
     // The certificate of an app (nft-core.js), followed through its own transactions. `hint`: the transactions somebody says moved it; one that
@@ -11817,6 +11820,22 @@ if (!bc.lightIndex) bc.lightIndex = (() => {
     const _setBuy = (id, v) => { try { localStorage.setItem(BUYS, JSON.stringify({ ..._buys(), [id]: { ..._buys()[id], ...v } })); } catch {} };
     bc.appStore = {
       price: m => { const n = m?.price?.sats ?? m?.price; return Number.isSafeInteger(n) && n > 0 ? n : 0; },
+      // The price as the manifest gives it, `price: { sats }` or `price: { cents, trial }`, or as the list of apps does (price, cents, trial) → { sats, cents, trial } | null = free.
+      // cents: whole US cents, turned into sats at the rate of the moment. trial: seconds; the app opens at once and the price is asked when they are used up.
+      terms(m) {
+        const p = m?.price && typeof m.price === 'object' ? m.price : m || {}, whole = (n, a, b) => Number.isSafeInteger(n) && n >= a && n <= b ? n : 0;
+        const cents = whole(p.cents, 1, 10000), sats = cents ? 0 : this.price(m); return cents || sats ? { sats, cents, trial: whole(p.trial, 30, 3600) } : null;
+      },
+      // What it costs now, in sats.
+      async quote(t) {
+        if (!t?.cents) return _least(t);
+        if (!window.bc_pay) { await bc.loadModule?.('pay-core'); await bc.loadModule?.('oracle-rabin'); }
+        const { sats } = await bc.pay.priceOf({ ccy: 'USD', priceMinor: t.cents }), rate = sats / t.cents;
+        if (!(rate >= 100 && rate <= 1e6)) throw new Error('the exchange rate looks wrong, try again later'); return Math.ceil(sats);
+      },
+      // The free seconds of an app that opens at once: how many are left, and some more used.
+      left(appId, t) { return Math.max(0, (t?.trial || 0) - (Number(_buys()[appId]?.used) || 0)); },
+      spend(appId, sec) { _setBuy(appId, { used: Math.round(((Number(_buys()[appId]?.used) || 0) + sec) * 10) / 10 }); },
       // What the author asks for every NFT made in the app: whole US cents, 1 to 50 (manifest `mintFee: { cents }`). Anything else is no fee.
       mintFee: m => { const n = m?.mintFee?.cents; return Number.isSafeInteger(n) && n > 0 && n <= 50 ? n : 0; },
       startTrial(appId) { _setBuy(appId, { trialAt: Date.now() }); },
@@ -11874,20 +11893,22 @@ if (!bc.lightIndex) bc.lightIndex = (() => {
             try {
               const b = await read(r.tx_hash || r.txid); if (!b.rec.startsWith(prefix) || await b.signer() !== me) continue;
               const ml = b.rec.split('|')[3], m = ml === mlTxid ? null : await read(ml), f = m?.rec.split('|');
-              let asked = price; if (m) { try { asked = f[0] === 'ML' && f[1] === appId && owners.includes(await m.signer()) ? this.price(JSON.parse(f.slice(4).join('|'))) : 0; } catch (e) { if (!(e instanceof SyntaxError)) throw e; asked = 0; } }
+              let asked = _least(price); if (m) { try { asked = f[0] === 'ML' && f[1] === appId && owners.includes(await m.signer()) ? _least(this.terms(JSON.parse(f.slice(4).join('|')))) : 0; } catch (e) { if (!(e instanceof SyntaxError)) throw e; asked = 0; } }
               if (asked > 0 && owners.some(a => b.outs.reduce((n, o) => n + (o.address === a ? Number(o.satoshis) : 0), 0) >= asked)) return yes();
             } catch { unread++; }
           }
           if (unread) throw new Error('it could not be checked whether you have bought this app, try again in a minute');
         }
-        return { ok: false, author, unsure, trialMs: mine.trialAt ? Math.max(0, mine.trialAt + TRIAL_MS - Date.now()) : TRIAL_MS };
+        return { ok: false, author, unsure, trialMs: price?.trial ? this.left(appId, price) * 1000 : mine.trialAt ? Math.max(0, mine.trialAt + TRIAL_MS - Date.now()) : TRIAL_MS };
       },
       async buy({ appId, mlTxid, price, author, name }) {
         const me = bc.wallet?.getAddress?.(); if (!me) throw new Error('Connect a wallet first.');
-        if ((await bc.outbox.list()).some(d => !d.txid && String(d.record || '').startsWith(`APP_BUY|1|${appId}|`))) return;      // already waiting there
-        await bc.outbox.addDraft({ label: `Buy the app “${String(name || appId).slice(0, 50)}”: ${price} sats to its owner`, type: 'tx', record: `APP_BUY|1|${appId}|${mlTxid}|${price}|${Math.floor(Date.now() / 1000)}`,
-          anchors: ['#appbuy_' + appId, `#appbuy_${appId}_${me}`], source: 'v3-build-app', step: 'app:buy', meta: { appId, agentHold: true, escrowOutput: { address: author, satoshis: price } } });
-        window.dispatchEvent(new CustomEvent('bc:outbox:updated'));
+        const waiting = (await bc.outbox.list()).filter(d => !d.txid && d.status !== 'rejected' && String(d.record || '').startsWith(`APP_BUY|1|${appId}|`)), sats = await this.quote(price);
+        // One purchase waits at a time. One made for another price, another version or an earlier owner is replaced: the button that asked for it named today's.
+        for (const d of waiting) { const to = d.meta?.escrowOutput || {}; if (d.status === 'broadcasting' || (to.address === author && String(d.record).split('|')[3] === mlTxid && Math.abs(to.satoshis - sats) <= sats / 10)) return d; await bc.outbox.remove(d.id); }
+        const draft = await bc.outbox.addDraft({ label: `Buy the app “${String(name || appId).slice(0, 50)}”: ${sats} sats to its owner`, type: 'tx', record: `APP_BUY|1|${appId}|${mlTxid}|${sats}|${Math.floor(Date.now() / 1000)}`,
+          anchors: ['#appbuy_' + appId, `#appbuy_${appId}_${me}`], source: 'v3-build-app', step: 'app:buy', meta: { appId, agentHold: true, escrowOutput: { address: author, satoshis: sats } } });
+        window.dispatchEvent(new CustomEvent('bc:outbox:updated')); return draft;
       },
     };
     // Agents of mine that live on 1BitClaw's server (paid, infra/agent-runner HOSTING=1): what they said and prepared is fetched here with

@@ -24,6 +24,7 @@
     { id: 'navigate', label: 'Open other pages', desc: 'May take you to another page of this site (ctx.navigate).' },
     { id: 'nft',      label: 'Offer pictures as NFTs', desc: 'Puts a picture in your Outbox; it becomes your NFT when you send it (bc.nft.mint). The app cannot change the owner. If its author asks a fee per NFT, you see it before you send.' },
     { id: 'pay',      label: 'Ask you to pay people', desc: 'Proposes a payment to the authors of work in this app, up to $10 at once (bc.pay.request). The site shows you whom and how much; nothing is paid until you press Send in the Outbox.' },
+    { id: 'save',     label: 'Save files', desc: 'May offer you a file to download, such as a picture or a recording, right after a tap; and the app itself, to keep and use without the internet (bc.saveFile).' },
   ];
 
   // Technical requirements spec — embedded in module, accessible via meta.spec
@@ -63,6 +64,7 @@ With a permission, which people see before they install (section 2):
 - ws: hear about new records at once.
 - navigate: open another page of this site.
 - nft: offer a picture as an NFT, with your fee if you set one.
+- save: give the person a file, or the app itself to keep.
 
 Never:
 
@@ -70,7 +72,7 @@ Never:
 - Ask for a payment to an address of its choice. A record carries 1 satoshi to each of its anchors and the network fee, nothing else. What people can pay for: the app and every NFT made in it (section 3), and the work of other people that they signed themselves (pay, below).
 - Deploy or call a contract, move a token or an NFT, buy in the Data Market. An app may read them (data.fetch, fetchTx) and, with navigate, open the page where the person does it: ctx.navigate('contracts'), ctx.navigate('datamarket').
 - Use localStorage, sessionStorage, IndexedDB or cookies: they throw SecurityError. Keep state in variables and save it with store.
-- Use alert, confirm, prompt, window.open, links to a new tab, downloads, fullscreen, the microphone, the camera or geolocation: the browser blocks them in this frame. Draw your own dialogs and show links as text to copy; document.execCommand('copy') works after a tap, navigator.clipboard does not.
+- Use alert, confirm, prompt, window.open, links to a new tab, your own downloads (use saveFile), fullscreen, the microphone, the camera or geolocation: the browser blocks them in this frame. Draw your own dialogs and show links as text to copy; document.execCommand('copy') works after a tap, navigator.clipboard does not.
 - Submit a form: the submit event never fires. Use a button with onclick.
 - Work while it is closed. For work in the background make an agent on the Run Agent page; its script reacts to records on the chain.
 - Be operated by the site's AI assistant: it does not see the fields and buttons inside the frame.
@@ -147,7 +149,7 @@ A secret in a link. 1bitclaw.com/d/<name>/42#<key> gives ctx.params = ['42'] and
 
 Limit on reads: 30 at once, then about 4 a second. Over it you get an error "Rate limit exceeded": wait and try again.
 
-Permissions. Without the permission in the manifest, store, nft and pay answer with an error; ws and navigate do nothing.
+Permissions. Without the permission in the manifest, store, nft, pay and saveFile answer with an error; ws and navigate do nothing.
 
     "permissions": ["store"]                 // all return promises
       store.get(key)                         // string or null
@@ -185,6 +187,20 @@ Permissions. Without the permission in the manifest, store, nft and pay answer w
       // The transaction carries APP_PAY|1|<appId>|<cents>|<txid>:<cents>,… and is found at the same anchor.
       pay.status(id)                                 // → { status, txid } or null if removed
 
+    "permissions": ["save"]
+      saveFile({ name, type, dataB64 })          // the browser downloads it, up to 40 MB
+      // Only right after a tap or a key. Types: image/png, jpeg, webp, gif; audio/wav, mpeg, ogg,
+      // midi; video/webm, mp4; text/plain, text/csv, application/json. The ending follows the type.
+      saveFile({ self: true })                   // your whole app as one file for the person
+      // On a computer it opens with a double click, without this site and the internet. On a phone
+      // the person is shown how to put the app on the home screen. The same as the button Keep it
+      // above the app. A paid app is given only to those who bought it. In the saved copy
+      // ctx.bitclaw._offline is true: store and saveFile work, the rest answers with an error.
+
+Free time. When your price has a trial (section 3), the app may save and end gently:
+
+    trial.onEnding(cb)                           // cb(secondsLeft), once, about ten seconds before
+
 Sound: a link opens your app without a tap, and browsers start sound only after one. Try AudioContext.resume(); if state is not 'running', ask for a tap.
 
 Errors: an uncaught error is shown to the person above your app instead of an empty frame, and on the Create page after Run.
@@ -211,10 +227,14 @@ Optional:
     category     tools, finance, social, games, education, market, productivity, developer, other
     dnsName      a name you registered: 1bitclaw.com/d/<name> opens the app
     authorPfId   your profile, pf_…
-    permissions  a part of ["store", "ws", "navigate", "nft", "pay"]
-    price        { "sats": 100 }: paid once, straight to the address that signed the
-                 manifest. Before that anybody may use the app for 5 minutes. Later versions
-                 are included. A door, not a lock: the code of every app is public.
+    permissions  a part of ["store", "ws", "navigate", "nft", "pay", "save"]
+    price        { "cents": 1 }: whole US cents, 1 to 10000, turned into sats at the rate of
+                 the moment; or { "sats": 100 }. Paid once, straight to the owner of the app,
+                 from the card itself, without leaving the page. Later versions are included.
+                 First comes the card with the price, with a free look of 5 minutes. Or add
+                 "trial": 180, seconds, 30 to 3600: then the app opens at once, a line above it
+                 counts, and the price is asked when that time is used up. The time adds up over
+                 visits in one browser. A door, not a lock: the code of every app is public.
     mintFee      { "cents": 1 }: your fee for every NFT made in the app, whole US cents,
                  1 to 50. Needs the permission nft. The same transaction pays it straight to
                  the owner of the app. The person sees it in the Outbox.
@@ -691,9 +711,9 @@ Your own app may write any text. Start it with a word of your own.
   // ── Tab: Browse ────────────────────────────────────────────────────────────
   let _hidden = {};       // appId → reason: taken off the list by a person after a complaint (infra/lib/apps-moderate.mjs)
   const HIDDEN_WHY = { rights: 'a complaint about somebody else’s rights', illegal: 'illegal content', fraud: 'deceiving people' };
-  const _price = app => bc()?.appStore?.price(app) || 0;
+  const _terms = app => bc()?.appStore?.terms?.(app) || null, _priceWords = t => !t.cents ? t.sats + ' sats' : t.cents < 100 ? t.cents + '¢' : '$' + (t.cents / 100).toFixed(2);
   const _fee = app => bc()?.appStore?.mintFee?.(app) || 0;
-  const _priceTag = app => _price(app) ? `<span title="Paid once, straight to the owner" style="background:rgba(88,166,255,.15);color:var(--c-blue,#58a6ff);border-radius:99px;padding:1px 8px;font-size:11px;font-weight:700">${_price(app)} sats</span>` : '';
+  const _priceTag = app => _terms(app) ? `<span title="Paid once, straight to the owner" style="background:rgba(88,166,255,.15);color:var(--c-blue,#58a6ff);border-radius:99px;padding:1px 8px;font-size:11px;font-weight:700">${_priceWords(_terms(app))}</span>` : '';
   // The whole app is for sale: its certificate is an NFT with a price (indexers/apps/apps_indexer.mjs `deed`). The page of that NFT sells it.
   const _onSale = app => app?.deed?.status === 'listed' && app.deed.price > 0 && /^[0-9a-f]{64}_\d{1,4}$/.test(app.deed.origin) ? app.deed.price : 0;
   let _satsPerUsd = 0, _rateP = null;
@@ -969,7 +989,7 @@ Your own app may write any text. Start it with a word of your own.
           }
           ${txid ? `<button class="v3ab-btn v3ab-btn--ghost" onclick="__v3ab_boostApp(${jTx},${jName})">⚡ Boost</button>` : ''}
         </div>
-        ${_price(app) ? `<div class="v3ab-hint" style="margin-top:10px">Paid once, straight to the owner of the app, later versions included. You can look for 5 minutes before paying.${app.sales ? ` Bought from ${_esc(app.sales)} address${app.sales > 1 ? 'es' : ''}.` : ''}</div>` : ''}
+        ${_terms(app) ? `<div class="v3ab-hint" style="margin-top:10px">Paid once, straight to the owner of the app, later versions included. The first ${_terms(app).trial ? +(_terms(app).trial / 60).toFixed(1) : 5} minutes are free.${app.sales ? ` Bought from ${_esc(app.sales)} address${app.sales > 1 ? 'es' : ''}.` : ''}</div>` : ''}
         ${_fee(app) ? `<div class="v3ab-hint" style="margin-top:10px">For every NFT made in it the author gets ${_fee(app)}¢. You see the payment before you send.</div>` : ''}
         ${_versionsHtml(app)}
         <div class="v3ab-bar" style="margin-top:12px"><button class="v3ab-btn v3ab-btn--ghost" onclick="__v3ab_report(${jId})">Report this app</button></div>
@@ -1623,9 +1643,9 @@ Your own app may write any text. Start it with a word of your own.
     const app = _myApps.find(a => a.appId === appId) || _findApp(appId);
     if (!app) return;
     const refs = Array.isArray(app.mainChunks) && app.mainChunks.length ? app.mainChunks : [app.main].filter(Boolean);
-    const known = new Set(['name','icon','description','version','color','category','dnsName','authorPfId','authorAddr','main','mainChunks','permissions','contracts','appId','id','txid','ts','lockSats','expiresAt','hijackAttempts','installs','price','mintFee','sales','versions','deed','founderAddr']);
+    const known = new Set(['name','icon','description','version','color','category','dnsName','authorPfId','authorAddr','main','mainChunks','permissions','contracts','appId','id','txid','ts','lockSats','expiresAt','hijackAttempts','installs','price','cents','trial','mintFee','sales','versions','deed','founderAddr']);
     _form = { ..._blank(), appId, name: app.name || '', icon: app.icon || '', desc: app.description || '', cat: app.category || '', color: app.color || '', dns: app.dnsName || '',
-      ver: String(app.version || '1.0').replace(/(\d+)(?!.*\d)/, n => String(+n + 1)), author: app.founderAddr && app.founderAddr !== app.authorAddr && app.versions?.[0]?.by !== app.authorAddr ? '' : app.authorPfId || '', main: refs.join(', '), perms: app.permissions || [], price: String(_price(app) || ''), fee: String(_fee(app) || ''),
+      ver: String(app.version || '1.0').replace(/(\d+)(?!.*\d)/, n => String(+n + 1)), author: app.founderAddr && app.founderAddr !== app.authorAddr && app.versions?.[0]?.by !== app.authorAddr ? '' : app.authorPfId || '', main: refs.join(', '), perms: app.permissions || [], price: String(_terms(app)?.cents || _terms(app)?.sats || ''), unit: _terms(app)?.sats ? 'sats' : 'cents', trial: _terms(app)?.trial ? String(+(_terms(app).trial / 60).toFixed(2)) : '', fee: String(_fee(app) || ''),
       contracts: (app.contracts || []).map(c => c?.name).filter(Boolean).join(', '),
       extras: Object.entries(app).filter(([k, v]) => !known.has(k) && /^[0-9a-f]{64}$/i.test(v)).map(([key, txid]) => ({ key, txid })) };
     _saveForm(); window.__v3ab_setTab('create');
@@ -1647,8 +1667,8 @@ Your own app may write any text. Start it with a word of your own.
   // carried transaction ids between them by hand.
   const DRAFT_KEY = 'bc_v3_app_draft', PUB_KEY = 'bc_v3_app_publish';
   const CHUNK_LIMIT = 90_000;   // bytes per record: the transaction stays under ~100 KB
-  const _blank = () => ({ code: '', baseCode: '', moduleId: '', appId: '', name: '', icon: '', desc: '', ver: '1.0', cat: '', color: '', dns: '', author: '', main: '', contracts: '', price: '', fee: '', perms: [], extras: [] });
-  let _form = (() => { try { return { ..._blank(), ...JSON.parse(localStorage.getItem(DRAFT_KEY) || '{}') }; } catch { return _blank(); } })();
+  const _blank = () => ({ code: '', baseCode: '', moduleId: '', appId: '', name: '', icon: '', desc: '', ver: '1.0', cat: '', color: '', dns: '', author: '', main: '', contracts: '', price: '', unit: 'cents', trial: '', fee: '', perms: [], extras: [] });
+  let _form = (() => { try { const f = JSON.parse(localStorage.getItem(DRAFT_KEY) || '{}'); return { ..._blank(), ...(f.price && !f.unit ? { unit: 'sats' } : {}), ...f }; } catch { return _blank(); } })();   // a form kept from before prices in cents was in sats
   let _saveT = 0;
   let _draftUnsaved = false;   // the browser refused to keep the form (storage full): then leaving the page asks first
   function _saveForm() { try { localStorage.setItem(DRAFT_KEY, JSON.stringify(_form)); _draftUnsaved = false; } catch { _draftUnsaved = true; } }
@@ -1757,7 +1777,8 @@ Your own app may write any text. Start it with a word of your own.
         <div class="v3ab-row">${_field('Name', _inp('v3ab-name', 'name', 'Tip jar', 'maxlength="50"'))}${_field('Icon, one emoji', _inp('v3ab-icon', 'icon', '🚀', 'maxlength="8"'))}</div>
         ${_field('What it does', `<textarea id="v3ab-desc" class="v3ab-textarea" maxlength="200" placeholder="One or two sentences for people who have never seen it" oninput="__v3ab_f('desc',this.value)">${_esc(_form.desc)}</textarea>`)}
         ${_field('Category', `<select id="v3ab-cat" class="v3ab-input" onchange="__v3ab_f('cat',this.value)" oninput="__v3ab_f('cat',this.value)"><option value="">not chosen</option>${CATEGORIES.map(x => `<option value="${x}"${_form.cat === x ? ' selected' : ''}>${x}</option>`).join('')}</select>`)}
-        ${_field('Price in sats', _inp('v3ab-price', 'price', 'empty = free', 'type="number" min="0" step="1" inputmode="numeric"'), 'Paid once, straight to your address; the site takes nothing. People can look for 5 minutes first. Everything on the chain is public, so somebody determined can read the code without paying.')}
+        <div class="v3ab-row">${_field('Price', `<div style="display:flex;gap:6px">${_inp('v3ab-price', 'price', 'empty = free', 'type="number" min="0" step="1" inputmode="numeric" style="flex:1;min-width:0"')}<select id="v3ab-unit" class="v3ab-input" aria-label="The price is in" style="width:auto" onchange="__v3ab_f('unit',this.value)" oninput="__v3ab_f('unit',this.value)"><option value="cents"${_form.unit === 'sats' ? '' : ' selected'}>US cents</option><option value="sats"${_form.unit === 'sats' ? ' selected' : ''}>sats</option></select></div>`)}${_field('Free minutes at the start', _inp('v3ab-trial', 'trial', 'empty = ask first', 'type="number" min="0.5" max="60" step="0.5" inputmode="decimal"'))}</div>
+        <div class="v3ab-hint" style="margin:-6px 0 12px">Paid once, straight to your address; the site takes nothing. With free minutes the app opens at once and the price is asked when they are used up; without them the price comes first, with a look for 5 minutes. Everything on the chain is public, so somebody determined can read the code without paying.</div>
         <div id="v3ab-fee-row"${_form.perms.includes('nft') ? '' : ' hidden'}>${_field('Your fee for every NFT, in cents', _inp('v3ab-fee', 'fee', 'empty = no fee', 'type="number" min="0" max="50" step="1" inputmode="numeric"'), 'Paid straight to your address by the transaction that makes the NFT. Up to 50 cents.')}</div>
         <div class="v3ab-field"><div class="v3ab-label">What it may do besides reading the chain and making drafts. People see this before they install.</div>
           ${PERMISSION_DEFS.map(p => `<label style="display:flex;gap:8px;align-items:flex-start;font-size:13px;cursor:pointer"><input type="checkbox" id="v3ab-perm-${_esc(p.id)}"${_form.perms.includes(p.id) ? ' checked' : ''} onchange="__v3ab_perm(${jsq(p.id)},this.checked)" style="margin-top:3px"><span>${_esc(p.label)}<span class="v3ab-hint" style="display:block">${_esc(p.desc)}</span></span></label>`).join('')}
@@ -1907,7 +1928,7 @@ Your own app may write any text. Start it with a word of your own.
     const contracts = f.contracts.split(',').map(s => s.trim()).filter(Boolean);
     if (contracts.length) m.contracts = contracts.map(name => ({ name, role: 'contract' }));
     if (f.perms.length) m.permissions = [...f.perms];
-    if (+f.price > 0) m.price = { sats: Math.floor(+f.price) };
+    if (+f.price > 0) m.price = { [f.unit === 'sats' ? 'sats' : 'cents']: Math.floor(+f.price), ...(+f.trial > 0 ? { trial: Math.round(f.trial * 60) } : {}) };
     if (+f.fee > 0 && f.perms.includes('nft')) m.mintFee = { cents: Math.floor(+f.fee) };
     for (const x of f.extras) if (/^[\w-]{1,40}$/.test(x.key) && /^[0-9a-f]{64}$/i.test(x.txid) && !(x.key in m)) m[x.key] = x.txid;
     return m;
@@ -1952,7 +1973,8 @@ Your own app may write any text. Start it with a word of your own.
     const say = t => { const n = $('v3ab-ml-note'); if (n) n.textContent = t; else _toast(t); };
     const m = _manifest(), refs = _refs(_form.main), f = _form, _bc = bc();
     if (!m.name) return say('Give the app a name.');
-    if (f.price && !(Number.isInteger(+f.price) && +f.price >= 0 && +f.price <= 1e8)) return say('The price is a whole number of sats, up to 100 000 000.');
+    if (f.price && !(Number.isInteger(+f.price) && +f.price >= 0 && +f.price <= (f.unit === 'sats' ? 1e8 : 1e4))) return say(f.unit === 'sats' ? 'The price is a whole number of sats, up to 100 000 000.' : 'The price is a whole number of cents, up to 10 000.');
+    if (+f.price > 0 && f.trial && !(+f.trial >= 0.5 && +f.trial <= 60)) return say('Free minutes: from half a minute to 60, or empty.');
     if (f.fee && f.perms.includes('nft') && !(Number.isInteger(+f.fee) && +f.fee >= 0 && +f.fee <= 50)) return say('The fee per NFT is a whole number of cents, up to 50.');
     if (!_bc?.outbox) return say('Outbox not available');
     const unchanged = refs.length && f.appId && (!f.code.trim() || f.code === f.baseCode);
@@ -2501,6 +2523,8 @@ Your own app may write any text. Start it with a word of your own.
     dnsName: '#v3ab-dns',
     author: '#v3ab-author',
     price: '#v3ab-price',
+    priceUnit: '#v3ab-unit',
+    freeMinutes: '#v3ab-trial',
     nftFeeCents: '#v3ab-fee',
     mainModule: '#v3ab-main',
     contracts: '#v3ab-contracts',

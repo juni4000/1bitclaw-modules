@@ -2971,6 +2971,7 @@
         var __walletConnected = ${JSON.stringify(!!walletConnected)};
         var __seq = 0, __pending = {};
         var __wsHandlers = {}; // anchor address -> [cb,...]
+        var __trial = [];
         // Crash visibility (docs/plans/third-party-dev-experience-plan.md § 5.3):
         // uncaught errors/rejections inside the sandbox are forwarded to the
         // host so the user sees an "app crashed" banner instead of a silently
@@ -2993,12 +2994,13 @@
             __walletConnected = !!msg.connected;
             return;
           }
+          if (msg.type === 'BC_TRIAL') { for (var t = 0; t < __trial.length; t++) { try { __trial[t](msg.left); } catch (e) {} } return; }
           if (msg.type === 'BC_WS_EVENT') {
             var cbs = __wsHandlers[msg.anchor] || [];
             for (var i = 0; i < cbs.length; i++) { try { cbs[i](msg.event); } catch (e) {} }
             return;
           }
-          if ((msg.type === 'BC_READ_RESPONSE' || msg.type === 'BC_STORE_RESPONSE' || msg.type === 'BC_NFT_RESPONSE' || msg.type === 'BC_PAY_RESPONSE') && __pending[msg.id]) {
+          if ((msg.type === 'BC_READ_RESPONSE' || msg.type === 'BC_STORE_RESPONSE' || msg.type === 'BC_NFT_RESPONSE' || msg.type === 'BC_PAY_RESPONSE' || msg.type === 'BC_SAVE_RESPONSE') && __pending[msg.id]) {
             var p = __pending[msg.id]; delete __pending[msg.id];
             if (msg.error) p.reject(new Error(msg.error)); else p.resolve(msg.result);
           }
@@ -3063,7 +3065,7 @@
                 window.parent.postMessage({ type: 'BC_OUTBOX_REQUEST', appId: __appId, action: action, payload: payload }, '*');
               },
             },
-            // Permission-gated (ML manifest "permissions": ["store","ws","navigate","nft","pay"]) —
+            // Permission-gated (ML manifest "permissions": ["store","ws","navigate","nft","pay","save"]) —
             // docs/plans/third-party-dev-experience-plan.md § 1.2/1.5/1.6. Calling
             // these without the matching permission declared just gets an error
             // back (store, which has a response to reject) or is silently dropped
@@ -3088,6 +3090,16 @@
               request: function (p)  { return _bcPay('request', p); },
               status:  function (id) { return _bcPay('status', { id: id }); },
             },
+            // A file for the person: the frame itself may not download. { name, type, dataB64 }, or { self: true } = the whole app as one page that works offline.
+            saveFile: function (p) {
+              return new Promise(function (resolve, reject) {
+                var id = 'f' + (++__seq);
+                __pending[id] = { resolve: resolve, reject: reject };
+                window.parent.postMessage({ type: 'BC_SAVE_REQUEST', id: id, data: p }, '*');
+              });
+            },
+            // An app with free time (manifest price.trial): the callback gets the seconds left, once, about ten before the end.
+            trial: { onEnding: function (cb) { __trial.push(cb); return function () { __trial = __trial.filter(function (x) { return x !== cb; }); }; } },
             // Narrower than first-party bc.ws on purpose: only on-chain anchor
             // events (0-conf + confirmed), never a personal addr: inbox — a
             // sandboxed app cannot watch another user's messages this way.
@@ -3182,7 +3194,7 @@
     // the frame could spoof) — this record IS the enforcement point for
     // store/ws/navigate below.
     if (iframe.contentWindow) {
-      _sandboxFrames.set(iframe.contentWindow, { appId, tokens: _READ_RATE_CAP, lastRefill: Date.now(), permissions: permSet, about: about || {}, isTest: !!isTest });
+      _sandboxFrames.set(iframe.contentWindow, { appId, tokens: _READ_RATE_CAP, lastRefill: Date.now(), permissions: permSet, about: about || {}, isTest: !!isTest, code });
       _sandboxIframes.add(iframe);
       for (const el of _sandboxIframes) if (!el.isConnected) _sandboxIframes.delete(el);
     }
@@ -3663,7 +3675,7 @@
     // /api/woc proxy fetch shell.js already uses successfully elsewhere
     // (see __v3_loadModuleSource above and the sCrypt tx-source fetch below).
     const mlHex = await fetch('/api/woc?path=/tx/'+mlTxid+'/hex').then(r => r.text()).then(t => t.trim().replace(/^"|"$/g,''));
-    let mainTxid = null, mainChunks = null, manifestPermissions = null, price = 0, feeCents = 0, dns = '', name = '', icon = '';
+    let mainTxid = null, mainChunks = null, manifestPermissions = null, price = 0, feeCents = 0, dns = '', name = '', icon = '', color = '';
     const lq = window.__LQ__;
     if (mlHex && mlHex.length > 10) {
       // extractOpReturn (liquid_fast.html, exposed via __LQ__) reads the actual
@@ -3694,9 +3706,9 @@
       if (mf) {
         mainTxid = mf.main || null;
         mainChunks = Array.isArray(mf.mainChunks) ? mf.mainChunks.filter(t => typeof t === 'string') : null;
-        manifestPermissions = mf.permissions; price = bc.appStore?.price(mf) || 0;
-        feeCents = bc.appStore?.mintFee?.(mf) || 0; dns = String(mf.dnsName || '').toLowerCase();
-        name = String(mf.name || '').slice(0, 60); icon = String(mf.icon || '').slice(0, 8);
+        manifestPermissions = mf.permissions;
+        feeCents = bc.appStore?.mintFee?.(mf) || 0; dns = String(mf.dnsName || '').toLowerCase(); price = bc.appStore?.terms?.(mf) || 0;
+        name = String(mf.name || '').slice(0, 60); icon = String(mf.icon || '').slice(0, 8); color = /^#[0-9a-f]{3,8}$/i.test(mf.color || '') ? mf.color : '';
       }
     }
     let code = null;
@@ -3715,44 +3727,131 @@
     // cached at install time — so an installed app is always gated by
     // whatever its pinned ML txid actually declares on-chain right now, never
     // by a value some other code path could have stored more permissively.
-    return { code, mainTxid, mainChunks, price, name, icon, permissions: _parsePermissions(manifestPermissions), about: { mlTxid, feeCents, dns, name } };
+    return { code, mainTxid, mainChunks, price, name, icon, permissions: _parsePermissions(manifestPermissions), about: { mlTxid, feeCents, dns, name, icon, color, price, save: _parsePermissions(manifestPermissions).has('save') } };
   }
 
-  // A paid app opens for its author, for who bought it (core.js bc.appStore), and for a free look of five minutes. Everybody else gets the
-  // card with the price. `run` mounts the app into the container.
-  async function _openApp(container, { appId, mlTxid, name, icon, price }, run) {
+  // A paid app opens for its author and for who bought it. With free time in the manifest (price.trial) it opens for everybody at once, a line above
+  // it counts, and the price is asked when the time is used up; without it the card with the price comes first, with a free look of five minutes.
+  // `run` mounts the app into the container. The button on the card is the shell's own, outside the frame: an app cannot press it.
+  async function _openApp(container, { appId, mlTxid, name, icon, price, about }, run) {
     if (!price) return run();
-    const a = await bc.appStore.access({ appId, mlTxid, price });
-    if (!container.isConnected) return;
-    if (a.ok) return run();
-    const look = ms => { run(); setTimeout(() => { if (container.isConnected) card(0); }, ms); };
-    const card = (left, note = '') => {
-      container.innerHTML = `<div style="height:100%;overflow:auto;padding:32px 16px;box-sizing:border-box;text-align:center;font-size:14px;line-height:1.5">
+    const t = typeof price === 'number' ? { sats: price, cents: 0, trial: 0 } : price, words = !t.cents ? t.sats + ' sats' : t.cents < 100 ? t.cents + '¢' : '$' + (t.cents / 100).toFixed(2), here = () => container.isConnected, small = t.cents ? t.cents <= 25 : t.sats <= 500000;
+    const access = () => bc.appStore.access({ appId, mlTxid, price }), playing = () => container.querySelector('iframe'); let over = null, line = null, counting = 0, bought = false, who = bc.wallet?.getAddress?.() || '';
+    const free = () => { clearInterval(counting); counting = 0; line?.remove(); line = null; over?.remove(); over = null; };
+    const stop = () => { window.removeEventListener('bc:txhistory:updated', paid); window.removeEventListener('bc:wallet:updated', came); };
+    const paid = async () => {
+      if (!here()) return stop(); if (bought || !(await access().catch(() => null))?.ok || bought || !here()) return;
+      bought = true; stop(); const on = playing() && (over || line); free(); if (!on) run();
+    };
+    const came = () => { const me = bc.wallet?.getAddress?.() || ''; if (me === who) return; who = me; if (me) paid(); };   // the wallet was unlocked or connected after the page had opened
+    window.addEventListener('bc:txhistory:updated', paid); window.addEventListener('bc:wallet:updated', came);
+    const card = (left, note = '', above = false) => {
+      const sudden = !!playing();                                                      // the app knows when this card comes and may have asked for a tap right there
+      let box = container; if (above) { over?.remove(); over = box = document.createElement('div'); box.style.cssText = 'position:absolute;inset:0;background:var(--c-bg);z-index:3'; if (getComputedStyle(container).position === 'static') container.style.position = 'relative'; container.appendChild(box); } else free();
+      box.innerHTML = `<div style="height:100%;overflow:auto;padding:32px 16px;box-sizing:border-box;text-align:center;font-size:14px;line-height:1.5">
         <div style="font-size:36px" data-i></div><div style="font-weight:700;font-size:18px;margin:8px 0" data-n></div>
-        <div><b>${price} sats</b>, paid once, straight to the owner of the app. Later versions are included.</div>
+        <div><b>${words}</b>, paid once, straight to the owner of the app. ${t.trial ? 'No time limit after that, and later' : 'Later'} versions are included.${about?.save ? ' You can keep a copy that works without the internet.' : ''}</div>
         <div style="display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin:18px 0">
-          <button data-b style="background:var(--c-accent);color:#000;font-weight:700;border:none;border-radius:8px;padding:10px 18px;cursor:pointer">Buy for ${price} sats</button>
-          ${left > 0 ? `<button data-l style="background:transparent;border:1px solid var(--c-border2);color:var(--c-text);border-radius:8px;padding:10px 18px;cursor:pointer">Look for ${Math.max(1, Math.round(left / 60000))} minutes</button>` : ''}
+          <button data-b style="background:var(--c-accent);color:#000;font-weight:700;border:none;border-radius:8px;padding:12px 20px;min-height:44px;cursor:pointer">${t.trial ? 'Unlock' : 'Buy'} for ${words}</button>
+          ${above ? '<button data-l style="background:transparent;border:1px solid var(--c-border2);color:var(--c-text);border-radius:8px;padding:12px 20px;min-height:44px;cursor:pointer">Not now</button>' : left > 0 && !t.trial ? `<button data-l style="background:transparent;border:1px solid var(--c-border2);color:var(--c-text);border-radius:8px;padding:12px 20px;min-height:44px;cursor:pointer">Look for ${Math.max(1, Math.round(left / 60000))} minutes</button>` : ''}
         </div><div data-m role="status" style="color:var(--c-text2);font-size:13px">${note}</div>
-        <div style="color:var(--c-text2);font-size:12px;margin-top:14px;overflow-wrap:anywhere">Owner: ${_escHtml(a.author)}. A payment cannot be taken back.</div></div>`;
-      container.querySelector('[data-i]').textContent = icon || '📦'; container.querySelector('[data-n]').textContent = name || appId;
-      const say = container.querySelector('[data-m]'), l = container.querySelector('[data-l]');
-      if (l) l.onclick = () => { if (left === 300000) bc.appStore.startTrial(appId); look(left); };
-      container.querySelector('[data-b]').onclick = async ev => {
-        ev.target.disabled = true;
+        <div style="color:var(--c-text2);font-size:12px;margin-top:14px;overflow-wrap:anywhere"><span data-q></span><span data-o>Owner: …</span>. A payment cannot be taken back.</div></div>`;
+      const $ = q => box.querySelector(q), say = $('[data-m]'), l = $('[data-l]'); $('[data-i]').textContent = icon || '📦'; $('[data-n]').textContent = name || appId;
+      bc.appStore.owner({ appId, mlTxid }).then(o => { if (box.isConnected) $('[data-o]').textContent = 'Owner: ' + o.addr; }, () => {});
+      if (t.cents) bc.appStore.quote(t).then(n => { if (box.isConnected) $('[data-q]').textContent = `${n} sats at today’s rate. `; }, () => {});
+      if (l) l.onclick = above ? () => { over?.remove(); over = null; } : () => { if (left === 300000) bc.appStore.startTrial(appId); run(); setTimeout(() => { if (here() && !bought) card(0); }, left); };
+      if (sudden) { const b = $('[data-b]'); b.disabled = true; b.style.opacity = '.55'; setTimeout(() => { b.disabled = false; b.style.opacity = ''; }, 600); }
+      const inOutbox = () => { say.innerHTML = 'The payment is in the Outbox. Send it, and the app opens. <a href="#" data-g style="color:var(--c-accent)">Open the Outbox</a>'; $('[data-g]').onclick = e => { e.preventDefault(); Router.navigate('outbox'); }; };
+      $('[data-b]').onclick = async ev => {
+        const b = ev.target; if (!bc.wallet?.getAddress?.()) {
+          say.innerHTML = 'Connect a wallet first. <button data-w style="background:transparent;border:1px solid var(--c-border2);color:var(--c-text);border-radius:8px;padding:8px 14px;cursor:pointer">Connect a wallet</button>'; $('[data-w]').onclick = () => { _appWindow(false); (document.getElementById('v3-hdr-connect') || { click: () => Router.navigate('wallet') }).click(); }; return;
+        }
+        b.disabled = true; say.textContent = 'Checking the price…';
         try {
-          await bc.appStore.buy({ appId, mlTxid, price, author: a.author, name });
-          say.innerHTML = 'The payment is in the Outbox. Send it, and the app opens. <a href="#" data-o style="color:var(--c-accent)">Open the Outbox</a>';
-          say.querySelector('[data-o]').onclick = e => { e.preventDefault(); Router.navigate('outbox'); };
-        } catch (e) { ev.target.disabled = false; say.textContent = e?.message || String(e); }
+          const { addr } = await bc.appStore.owner({ appId, mlTxid }), d = await bc.appStore.buy({ appId, mlTxid, price: t, author: addr, name });
+          // A few cents go at once: this press is the consent. More than that waits in the Outbox, and so does whatever an agent in the browser asked for.
+          if (!small || !d?.id || d.meta?.viaWebMcp || !window.__v3?.broadcastDraft) return inOutbox();
+          say.textContent = 'Paying…'; await window.__v3.broadcastDraft(d.id); const now = await bc.outbox.get(d.id).catch(() => null);
+          if (now && !now.txid) { if (now.status === 'failed') throw new Error('Not paid: ' + (now.error || 'the network did not take it')); return inOutbox(); }
+          say.textContent = 'Paid. Thank you.'; await paid();
+        } catch (e) { b.disabled = false; say.textContent = e?.message || String(e); }
       };
     };
-    const paid = async () => {
-      if (!container.isConnected) { window.removeEventListener('bc:txhistory:updated', paid); return; }
-      if ((await bc.appStore.access({ appId, mlTxid, price }).catch(() => null))?.ok && container.isConnected) { window.removeEventListener('bc:txhistory:updated', paid); run(); }
-    };
-    window.addEventListener('bc:txhistory:updated', paid);
-    card(a.trialMs, a.unsure ? 'Paid for it on another device a few minutes ago? Look again in about ten minutes, before you pay twice.' : a.trialMs ? '' : 'The free look is over.');
+    if (about) about.ask = note => { if (!bought) card(0, note, true); };
+    if (t.trial && bc.appStore.left(appId, t) > 0) {
+      run(); let was = Date.now(), told = false, seen = false; const bar = document.getElementById('v3-app-security-banner');
+      line = document.createElement('button'); line.type = 'button'; line.style.cssText = 'flex-shrink:0;background:var(--c-accent);color:#000;font-weight:700;border:none;border-radius:6px;padding:7px 12px;font-size:12px;cursor:pointer;font-variant-numeric:tabular-nums'; line.onclick = () => card(0, '', true);
+      const show = n => { if (line) line.textContent = `Unlock for ${words} · ${Math.floor(n / 60)}:${String(Math.floor(n % 60)).padStart(2, '0')} free`; }; show(bc.appStore.left(appId, t)); bar?.insertBefore(line, bar.querySelector('button'));
+      counting = setInterval(async () => {
+        if (!here() || !playing()) return free(); const now = Date.now(); if (over || !(seen ||= !document.hidden)) { was = now; return; }   // reading the price, or opened in a tab nobody has looked at yet
+        bc.appStore.spend(appId, Math.min(90, (now - was) / 1000)); was = now; const n = bc.appStore.left(appId, t); show(n);
+        if (n <= 10 && !told) { told = true; try { playing().contentWindow.postMessage({ type: 'BC_TRIAL', left: n }, '*'); } catch {} }
+        if (n > 0) return; clearInterval(counting); const a = await access().catch(() => null); if (!here() || bought) return; if (a?.ok) { bought = true; stop(); return free(); }
+        card(0, 'The free minutes are over. What you made is kept.');
+      }, 1000);
+      access().then(a => { if (a.ok) { bought = true; stop(); free(); } }, () => {}); return;
+    }
+    const a = await access(); if (!here()) return; if (a.ok) { bought = true; stop(); return run(); }
+    card(a.trialMs, a.unsure ? 'Paid for it on another device a few minutes ago? Look again in about ten minutes, before you pay twice.' : a.trialMs ? '' : t.trial ? 'The free minutes are over. What you made is kept.' : 'The free look is over.');
+  }
+
+  // ── an app in the whole window, on the home screen, and as a file ──
+  // The line with the author's warning stays above the frame: an app must not be able to pass for the site.
+  function _appWindow(on) {
+    const a = document.querySelector('#v3-main .v3-app'); if (!a) return; a.classList.toggle('v3-app-full', !!on); const b = a.querySelector('[data-full]'); if (b) { b.textContent = on ? '✕' : '⛶'; b.title = on ? 'Back to the site' : 'The whole window'; b.setAttribute('aria-label', b.title); }
+  }
+  // Add to Home Screen opens this very app: its own web manifest (functions/a/[[path]].js) and its own icon, for as long as the app is on the screen.
+  function _homeScreen(app) {
+    const h = document.head, link = h.querySelector('link[rel="manifest"]'), meta = h.querySelector('meta[name="theme-color"]'); h.querySelectorAll('[data-app-home]').forEach(x => x.remove()); if (link) link.href = app ? `/a/${encodeURIComponent(app.appId)}/app.webmanifest` : '/manifest.json'; if (meta) meta.content = app?.color || '#f7931a'; if (!app) return;
+    const put = (tag, at) => { const e = Object.assign(document.createElement(tag), at); e.setAttribute('data-app-home', ''); h.appendChild(e); }; put('meta', { name: 'apple-mobile-web-app-title', content: app.name }); put('meta', { name: 'apple-mobile-web-app-capable', content: 'yes' }); put('meta', { name: 'mobile-web-app-capable', content: 'yes' });
+    try { const c = document.createElement('canvas'); c.width = c.height = 180; const g = c.getContext('2d'); g.fillStyle = app.color || '#16324f'; g.fillRect(0, 0, 180, 180); g.font = '112px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(app.icon || '📦', 90, 98); put('link', { rel: 'apple-touch-icon', href: c.toDataURL('image/png') }); } catch {}
+  }
+  // The buttons at the end of the line above an app.
+  function _appButtons(appId, code, perms, about, price) {
+    const bar = document.getElementById('v3-app-security-banner'); if (!bar) return; const app = { appId, name: about.name || appId, icon: about.icon, color: about.color }, b = (t, title, f) => { const e = document.createElement('button'); e.type = 'button'; e.textContent = t; e.title = title; e.setAttribute('aria-label', title); e.style.cssText = 'flex-shrink:0;background:transparent;color:inherit;border:1px solid #16c78466;border-radius:6px;min-width:32px;padding:6px 9px;font-size:12px;cursor:pointer'; e.onclick = f; bar.appendChild(e); return e; };
+    if (perms.has('save')) b('Keep it', 'Keep this app on your computer or phone', () => _keepApp(app, code, price, about).catch(e => _showCapabilityBanner(e?.message || String(e), 'warn')));
+    b('⛶', 'The whole window', () => _appWindow(!document.querySelector('.v3-app-full'))).setAttribute('data-full', ''); _homeScreen(app);
+    if (new URLSearchParams(location.search).get('w') === '1') _appWindow(true);
+  }
+  // Both the button in that line and saveFile({ self: true }) end here: the shell's own question, then a file on a computer or the way to the home screen on a phone.
+  async function _keepApp(app, code, price, about) {
+    if (price && !(await bc.appStore.access({ appId: app.appId, mlTxid: about.mlTxid, price }))?.ok) { about.ask?.(); throw new Error('Unlock the app first'); }
+    document.getElementById('v3-keep')?.remove(); const d = document.createElement('div'), touch = matchMedia('(pointer: coarse)').matches, ios = /iP(hone|ad|od)/.test(navigator.userAgent) || (/Mac/.test(navigator.userAgent) && navigator.maxTouchPoints > 1); d.id = 'v3-keep'; d.setAttribute('role', 'dialog'); d.setAttribute('aria-modal', 'true');
+    d.style.cssText = 'position:fixed;inset:0;z-index:100001;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.55);padding:16px';
+    d.innerHTML = `<div style="max-width:380px;background:var(--c-surface,#161b22);color:var(--c-text,#e6edf3);border:1px solid var(--c-border2,#30363d);border-radius:12px;padding:20px;font-size:15px;line-height:1.5"><b data-n style="font-size:17px"></b><p style="margin:8px 0 16px">${!touch ? 'One file. It opens in the browser with a double click and needs neither this site nor the internet. Keep it on the desktop or anywhere you like.' : ios ? 'Press Share at the edge of the browser, then “Add to Home Screen”. The icon opens this app. The home screen has a memory of its own: connect your wallet there once.' : 'Open the menu of the browser (⋮), then “Add to Home screen”. The icon opens this app.'}</p><div style="display:flex;gap:8px;justify-content:flex-end">${touch ? '' : '<button data-x style="background:transparent;border:1px solid var(--c-border2,#30363d);color:inherit;border-radius:8px;padding:10px 16px;min-height:44px;cursor:pointer">Not now</button>'}<button data-y style="background:var(--c-accent,#f7931a);color:#000;font-weight:700;border:none;border-radius:8px;padding:10px 20px;min-height:44px;cursor:pointer">${touch ? 'OK' : 'Save the file'}</button></div></div>`;
+    d.querySelector('[data-n]').textContent = touch ? app.name + ' on the home screen' : 'Keep ' + app.name + ' on this computer'; document.body.appendChild(d); d.querySelector('[data-y]').focus();
+    return new Promise(done => {
+      const end = ok => { d.remove(); removeEventListener('keydown', key); done(ok); }, key = e => { if (e.key === 'Escape') end(false); }; addEventListener('keydown', key); d.onclick = e => { if (e.target === d) end(false); }; const x = d.querySelector('[data-x]'); if (x) x.onclick = () => end(false);
+      d.querySelector('[data-y]').onclick = () => { if (!touch) _saveBlob(_fileName(app.name) + '.html', new Blob([_appFile(app, code)], { type: 'text/html' })); end(true); };
+    });
+  }
+  const _fileName = s => String(s || '').normalize('NFC').replace(/[^\p{L}\p{N} _-]+/gu, ' ').replace(/\s+/g, ' ').trim().slice(0, 60) || 'file';
+  function _saveBlob(name, blob) { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 20000); }
+  // The app as one page that needs neither the site nor the internet: the author's code and a small host with the same ctx. What needs the site says so.
+  function _appFile(app, code) {
+    const host = `(function () {
+      var P = ${_escapeForInlineScript('bcapp_' + app.appId + '_')}, no = function () { return Promise.reject(new Error('This saved copy works without the site. Open the app on 1bitclaw.com for that.')); }, all = function (names) { var o = {}; names.forEach(function (n) { o[n] = no; }); return o; };
+      var get = function (k) { try { return localStorage.getItem(P + k); } catch (e) { return null; } }, set = function (k, v) { try { localStorage.setItem(P + k, v); return Promise.resolve(true); } catch (e) { return Promise.reject(e); } };
+      var ctx = { params: [], hash: '', mode: 'simple', navigate: function () {}, setParams: function () {}, openDetails: function () {}, closeDetails: function () {}, setShellState: function () {}, shellState: { mode: 'simple' }, eventBus: { on: function () {}, off: function () {}, emit: function () {} }, bitclaw: {
+        _isRestricted: true, _isSandboxed: true, _offline: true, _permissions: ['store', 'save'], _appId: ${_escapeForInlineScript(app.appId)},
+        v2data: all(['fetchHistory', 'fetchHistoryWithData', 'fetchTx', 'fetchTxHex', 'fetchRecords']), util: all(['addressFromHashtag', 'geoAnchor', 'dnsAnchor', 'tagAnchor', 'tagGeoAnchor', 'appAnchor']), data: { fetch: no }, identity: { getAddress: function () { return Promise.resolve(null); } }, wallet: { getAddress: function () { return null; }, isConnected: function () { return false; } },
+        outbox: { addDraft: function () {} }, nft: all(['mint', 'status', 'fee']), pay: all(['request', 'status']), ws: { available: false, watchAnchor: function () {}, unwatchAnchor: function () {} }, trial: { onEnding: function () { return function () {}; } },
+        store: { get: function (k) { return Promise.resolve(get(k)); }, set: function (k, v) { return set(k, String(v)); }, getJSON: function (k, f) { var v = get(k); try { return Promise.resolve(v == null ? (f === undefined ? null : f) : JSON.parse(v)); } catch (e) { return Promise.resolve(f); } }, setJSON: function (k, v) { return set(k, JSON.stringify(v)); }, remove: function (k) { try { localStorage.removeItem(P + k); } catch (e) {} return Promise.resolve(true); } },
+        saveFile: function (p) { if (!p || p.self) return Promise.reject(new Error('It is saved already.')); var b = Uint8Array.from(atob(p.dataB64), function (c) { return c.charCodeAt(0); }), a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([b], { type: p.type })); a.download = p.name; a.click(); return Promise.resolve(true); } } };
+      try { (0, eval)(JSON.parse(document.getElementById('app-code').textContent)); var m = window.BitClawV2Modules || {}, n = Object.keys(m), mod = m[ctx.bitclaw._appId] || m.main || m[n[0]]; Promise.resolve(mod.mount(document.getElementById('app-root'), ctx)).catch(function (e) { console.error(e); }); } catch (e) { document.getElementById('app-root').textContent = 'The app did not start: ' + (e && e.message || e); }
+    })();`;
+    const name = _escHtml(app.name), color = app.color || '#16324f', svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><rect width="100" height="100" rx="22" fill="${color}"/><text x="50" y="70" font-size="58" text-anchor="middle">${_escHtml(app.icon || '📦')}</text></svg>`;
+    return `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>${name}</title><link rel="icon" href="data:image/svg+xml,${encodeURIComponent(svg)}"><style>html,body{margin:0;padding:0;height:100%;background:#0b0f17;color:#e2e8f0;font-family:sans-serif}</style></head><body><div id="app-root" style="height:100%;width:100%"></div><script id="app-code" type="application/json">${_escapeForInlineScript(code)}</script><script>${host}</script></body></html>`;
+  }
+  // What an app may hand to the person as a file: pictures, sound, video, text. Never a page or a program; the ending follows the type.
+  const BC_SAVE_TYPES = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp', 'image/gif': 'gif', 'audio/wav': 'wav', 'audio/mpeg': 'mp3', 'audio/ogg': 'ogg', 'audio/midi': 'mid', 'video/webm': 'webm', 'video/mp4': 'mp4', 'text/plain': 'txt', 'text/csv': 'csv', 'application/json': 'json' }, BC_SAVE_MAX = 40 * 1024 * 1024;
+  let _savedAt = 0;
+  async function _sandboxSave(frame, p) {
+    if (navigator.userActivation && !navigator.userActivation.isActive) throw new Error('saveFile: only right after a tap or a key');
+    if (Date.now() - _savedAt < 1500) throw new Error('saveFile: one file at a time'); _savedAt = Date.now();
+    if (p?.self) { if (frame.isTest) return _keepApp({ appId: 'test_app', name: 'My app' }, frame.code, null, {}); return _keepApp({ appId: frame.appId, name: frame.about.name, icon: frame.about.icon, color: frame.about.color }, frame.code, frame.about.price, frame.about); }
+    const ext = Object.hasOwn(BC_SAVE_TYPES, String(p?.type)) ? BC_SAVE_TYPES[p.type] : ''; if (!ext) throw new Error('saveFile: type must be one of ' + Object.keys(BC_SAVE_TYPES).join(', ')); const d = String(p.dataB64 || ''); if (!d || d.length > BC_SAVE_MAX * 1.4) throw new Error('saveFile: dataB64 is empty or over 40 MB'); let u; try { u = Uint8Array.from(atob(d), c => c.charCodeAt(0)); } catch { throw new Error('saveFile: dataB64 is not base64'); }
+    _saveBlob(_fileName(String(p.name || '').replace(/\.[a-z0-9]{1,5}$/i, '')) + '.' + ext, new Blob([u], { type: p.type })); return true;
   }
 
   async function _mountModule(page, params = []) {
@@ -3760,6 +3859,7 @@
     if (!main) return;
 
     const seq = ++_mountSeq;
+    if (document.head.querySelector('[data-app-home]')) _homeScreen(null);
     // Leaving a link-only screen (/pay, /claim) for a page the shell draws itself, such as the wallet: the menu comes back.
     if (page !== 'pay' && page !== 'claim') document.getElementById('v3')?.classList.remove('v3-guest');
     // Keep the chat drawer scoped to the section we're navigating into.
@@ -3898,10 +3998,10 @@
           const displayTag = mainTxid ? _escHtml(mainTxid.slice(0, 12)) + '…' : `${(mainChunks||[]).length} chunks`;
           const permsTag = permissions.size ? ` May use: ${[...permissions].join(', ')}.` : '';
           main.innerHTML = `<div class="v3-app">
-            <div id="v3-app-security-banner" style="display:flex;align-items:center;gap:8px;padding:6px 14px;background:#0f1a10;border-bottom:1px solid #16c78444;font-size:11px;color:#8fd6b4;flex-shrink:0">
+            <div id="v3-app-security-banner" class="v3-app-line">
               <span>🔒</span>
-              <span>Made by its author, not by this site. It cannot see your wallet key; it can use the internet.${_escHtml(permsTag)}</span>
-              ${guest ? '<button data-install style="margin-left:auto;flex-shrink:0;background:var(--c-accent);color:#000;font-weight:700;border:none;border-radius:6px;padding:6px 12px;font-size:12px;cursor:pointer">Install</button>' : `<span style="margin-left:auto;font-family:monospace;color:#16c78444">${displayTag}</span>`}
+              <span class="v3-app-say" onclick="this.classList.toggle('all')">Made by its author, not by this site. It cannot see your wallet key; it can use the internet.${_escHtml(permsTag)}</span>
+              ${guest ? '<button data-install title="Put it in your menu on the left" style="flex-shrink:0;background:transparent;color:inherit;border:1px solid #16c78466;border-radius:6px;padding:6px 10px;font-size:12px;cursor:pointer">Install</button>' : `<span class="v3-app-tag" style="font-family:monospace;color:#16c78444">${displayTag}</span>`}
             </div>
             <div id="v3-mod-container" class="v3-mod-wrap" style="flex:1;min-height:0"></div>
             <div id="v3-app-drafts" data-app="${_escHtml(appId)}" hidden></div></div>`;
@@ -3912,7 +4012,8 @@
             const b = e.currentTarget; b.disabled = true;
             await window.__v3.installApp({ id: appId, appId, txid: app.txid, name: app.name || appId, icon: app.icon || '📦', version: app.version || '', sandboxMode: 'iframe' }).then(() => { b.textContent = 'Installed'; }, () => { b.disabled = false; });
           };
-          await _openApp(box, { appId, mlTxid: app.txid, name: name || app.name, icon: icon || app.icon, price }, () => { box.innerHTML = ''; _mountSandboxedApp(box, appId, mainTxid || app.txid, code, params, permissions, about); });
+          about.name ||= app.name || appId; about.icon ||= app.icon || '📦'; _appButtons(appId, code, permissions, about, price);
+          await _openApp(box, { appId, mlTxid: app.txid, name: about.name, icon: about.icon, price, about }, () => { box.innerHTML = ''; _mountSandboxedApp(box, appId, mainTxid || app.txid, code, params, permissions, about); });
           // Taken off the store after a complaint (a person decides, scripts/apps-moderate.mjs): whoever has it still has it, and is told why.
           bc.data?.fetch?.('apps').then(s => {
             const why = Object.hasOwn(s?.hidden || {}, appId) && { rights: 'a complaint about somebody else’s rights', illegal: 'illegal content', fraud: 'deceiving people: do not pay it and do not type any keys into it' }[s.hidden[appId]];
@@ -4189,6 +4290,10 @@
     @keyframes v2spin{to{transform:rotate(360deg)}}
     /* Mod wrap */
     #v3 .v3-mod-wrap{min-height:100%}
+    #v3 .v3-app-line{display:flex;align-items:center;gap:8px;padding:6px 14px;background:#0f1a10;border-bottom:1px solid #16c78444;font-size:11px;color:#8fd6b4;flex-shrink:0}
+    #v3 .v3-app-say{flex:1 1 0;min-width:0;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis} #v3 .v3-app-say.all{white-space:normal}
+    #v3 .v3-app-full{position:fixed;inset:0;z-index:7900;background:var(--c-bg)} #v3 .v3-app-full .v3-app-line{padding-top:max(6px,env(safe-area-inset-top))} #v3 .v3-app-full [data-install],#v3 .v3-app-full .v3-app-tag{display:none}
+    @media (max-width:640px){#v3 .v3-app:not(.v3-app-full) .v3-app-line{flex-wrap:wrap} #v3 .v3-app:not(.v3-app-full) .v3-app-say{flex-basis:calc(100% - 30px)} #v3 .v3-app-line{padding-left:10px;padding-right:10px} #v3 .v3-app-tag{display:none}}
     #v3 .v3-app{height:100%;display:flex;flex-direction:column} /* a sandboxed app: its frame takes all the height under the banner, not the 150px a frame has by itself */
     /* Pro-only items */
     #v3 .pro-only{display:none}
@@ -6909,15 +7014,16 @@ ${foot}
         const displayTag = mainTxid ? _escHtml(mainTxid.slice(0, 12)) + '…' : `${(mainChunks || []).length} chunks`;
         const permsTag = permissions.size ? ` May use: ${[...permissions].join(', ')}.` : '';
         main.innerHTML = `<div class="v3-app">
-          <div id="v3-app-security-banner" style="display:flex;align-items:center;gap:8px;padding:6px 14px;background:#0f1a10;border-bottom:1px solid #16c78444;font-size:11px;color:#8fd6b4;flex-shrink:0">
+          <div id="v3-app-security-banner" class="v3-app-line">
             <span>🔒</span>
-            <span>Preview — sandboxed iframe, not installed. No wallet key or cookie access.${_escHtml(permsTag)}</span>
-            <span style="margin-left:auto;font-family:monospace;color:#16c78444">${displayTag}</span>
+            <span class="v3-app-say" onclick="this.classList.toggle('all')">Made by its author, not by this site. It cannot see your wallet key; it can use the internet.${_escHtml(permsTag)} Not installed.</span>
+            <span class="v3-app-tag" style="font-family:monospace;color:#16c78444">${displayTag}</span>
           </div>
           <div id="v3-mod-container" class="v3-mod-wrap" style="flex:1;min-height:0"></div></div>`;
         const box = _currentContainer = document.getElementById('v3-mod-container');
         _currentModule = null;
-        await _openApp(box, { appId: previewAppId, mlTxid, name: name || meta.name, icon: icon || meta.icon, price }, () => { box.innerHTML = ''; _mountSandboxedApp(box, previewAppId, mainTxid || mlTxid, code, [], permissions, about); });
+        about.name ||= meta.name || label; about.icon ||= meta.icon || '📦'; _appButtons(previewAppId, code, permissions, about, price);
+        await _openApp(box, { appId: previewAppId, mlTxid, name: about.name, icon: about.icon, price, about }, () => { box.innerHTML = ''; _mountSandboxedApp(box, previewAppId, mainTxid || mlTxid, code, [], permissions, about); });
       } catch (e) {
         if (seq !== _mountSeq) return;
         main.innerHTML = `<div style="padding:32px;text-align:center">
@@ -10909,7 +11015,7 @@ ${foot}
   // the field (or an unrecognized entry in it) grants nothing beyond the base
   // read/outbox bridge above — old manifests published before this existed
   // keep working exactly as before, just without store/ws/navigate.
-  const BC_KNOWN_PERMISSIONS = new Set(['store', 'ws', 'navigate', 'nft', 'pay']);
+  const BC_KNOWN_PERMISSIONS = new Set(['store', 'ws', 'navigate', 'nft', 'pay', 'save']);
   function _parsePermissions(raw) {
     return new Set(Array.isArray(raw) ? raw.filter(p => BC_KNOWN_PERMISSIONS.has(p)) : []);
   }
@@ -11170,6 +11276,14 @@ ${foot}
       if (_frameMeta.isTest) return reply(null, 'pay works in the published app only: here there are no records of it yet');
       _sandboxPay(_frameMeta.appId, msg.op, msg.data, _frameMeta.about.name).then(x => reply(x), e => reply(null, e?.message || String(e)));
       return;
+    }
+
+    // A file for the person (permission 'save'), see _sandboxSave.
+    if (msg.type === 'BC_SAVE_REQUEST') {
+      const reply = (result, error) => evt.source?.postMessage?.({ type: 'BC_SAVE_RESPONSE', id: msg.id, result, error }, _replyTarget);
+      if (!isSandboxed) return reply(null, 'saveFile is for sandboxed apps');
+      if (!_frameMeta.permissions.has('save')) return reply(null, "Permission not granted: 'save' (declare it in the ML manifest's permissions array)");
+      _sandboxSave(_frameMeta, msg.data).then(x => reply(x), e => reply(null, e?.message || String(e))); return;
     }
 
     // BC_WS_SUB / BC_WS_UNSUB — anchor-only realtime bridge (§ 1.5), gated on
