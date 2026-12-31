@@ -115,10 +115,12 @@ Always on. Reads go through the page and return promises:
 
     v2data.fetchHistory(address)
     v2data.fetchHistoryWithData(address)  // history + the text of the records, in one call
-    v2data.fetchRecords(address, { known })   // → { rows: [{ txid, height, time, record, signer, pays }], left }
+    v2data.fetchRecords(address, { known, limit })   // → { rows: [{ txid, height, time, record, signer, pays }], left, total }
       // signer: the address that provably signed the record, or null. Trust this, never a name
       // or an address written in the text. height 0: not in a block yet. pays: [[address, sats], …].
-      // known: txids you have already. left: how many could not be read, ask again.
+      // known: txids you have already. limit: how many of the newest to read now, 400 if not said.
+      // left: how many are not here yet: ask again with the known ones. total: all of them.
+      // What was read once is kept in the browser and comes at once.
       // An error means the chain did not answer, not that there is nothing.
     v2data.fetchTx(txid)
     v2data.fetchTxHex(txid)               // as hex, or null: how to read an NFT's file back
@@ -189,6 +191,7 @@ Permissions. Without the permission in the manifest, store, nft, pay and saveFil
 
     "permissions": ["save"]
       saveFile({ name, type, dataB64 })          // the browser downloads it, up to 40 MB
+      saveFile({ name, type, blob })             // the same for a Blob, up to 1 GB: a long video
       // Only right after a tap or a key. Types: image/png, jpeg, webp, gif; audio/wav, mpeg, ogg,
       // midi; video/webm, mp4; text/plain, text/csv, application/json. The ending follows the type.
       saveFile({ self: true })                   // your whole app as one file for the person

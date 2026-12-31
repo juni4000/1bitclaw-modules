@@ -4873,7 +4873,7 @@ if (!bc.v2data) {
         if (!txids?.length) return {};
         if (txids.length > 20) {   // WhatsOnChain refuses a longer list as a whole (400), and every record looked empty
           const out = {}, parts = []; for (let i = 0; i < txids.length; i += 20) parts.push(txids.slice(i, i + 20));
-          await Promise.all([0, 1].map(async () => { while (parts.length) Object.assign(out, await bc.v2data.fetchBulkHex(parts.pop())); }));
+          await Promise.all([0, 1, 2, 3].map(async () => { while (parts.length) Object.assign(out, await bc.v2data.fetchBulkHex(parts.pop())); }));
           return out;
         }
         try {
@@ -4942,17 +4942,34 @@ if (!bc.v2data) {
       // Every record at an address with the address that provably signed it (null = nobody can be named) and the plain payments it makes.
       // known: txids the caller has already. left: how many could not be read just now, ask again. Throws when the history itself did not come:
       // "the chain did not answer" is not "there is nothing here".
-      async fetchRecords(address, { known = [] } = {}) {
+      // What was read once stays in this browser (IndexedDB): a transaction never changes, and who signed it was proven against its own coin.
+      // Only height and time come fresh with every list. No IndexedDB → everything is read from the network, as before.
+      _records: {
+        db: null, puts: 0, MAX: 80e6,
+        open() { return this.db ||= new Promise((ok) => { try { const r = indexedDB.open('bc_v3_records', 1); r.onupgradeneeded = () => { r.result.createObjectStore('rows', { keyPath: 'txid' }).createIndex('used', 'used'); }; r.onsuccess = () => ok(r.result); r.onerror = r.onblocked = () => ok(null); } catch { ok(null); } }); },
+        async get(ids) {
+          const db = ids.length ? await this.open() : null, out = {}; if (!db) return out; const now = Date.now();
+          return new Promise((ok) => { try { const tx = db.transaction('rows', 'readwrite'), st = tx.objectStore('rows'); for (const id of ids) st.get(id).onsuccess = (e) => { const x = e.target.result; if (!x) return; out[id] = x; if (now - x.used > 864e5) st.put({ ...x, used: now }); }; tx.oncomplete = tx.onerror = tx.onabort = () => ok(out); } catch { ok(out); } });
+        },
+        async put(rows) {
+          const db = rows.length ? await this.open() : null; if (!db) return;
+          try { const st = db.transaction('rows', 'readwrite').objectStore('rows'), used = Date.now(); for (const { txid, record, signer, pays } of rows) st.put({ txid, record, signer, pays, used, size: record.length + 300 }); } catch { return; }
+          if (this.puts++ % 20) return; let sum = 0;   // the longest unused go first once it is over 80 MB
+          try { db.transaction('rows', 'readwrite').objectStore('rows').index('used').openCursor(null, 'prev').onsuccess = (e) => { const c = e.target.result; if (!c) return; sum += c.value.size || 0; if (sum > this.MAX) c.delete(); c.continue(); }; } catch { /* next time */ }
+        },
+      },
+      async fetchRecords(address, { known = [], limit = 400 } = {}) {
         const SDK = bc.util?.sdk; if (!SDK) throw new Error('BSV SDK not available');
-        const addr = encodeURIComponent(address), opts = { fresh: true }, skip = new Set(Array.isArray(known) ? known.slice(0, 5000) : []);
+        const addr = encodeURIComponent(address), opts = { fresh: true }, skip = new Set(Array.isArray(known) ? known.slice(0, 20000) : []), most = Math.max(1, Math.min(400, Math.trunc(Number(limit)) || 400));
         const [old, now] = await Promise.all([bc.v2data._fetchConfirmedHistoryPaginated(addr, opts).catch(() => null), bc.v2data.wocGet('/address/' + addr + '/unconfirmed/history', opts).catch(() => null)]);
         if (!old && !now) throw new Error('the chain could not be read just now, try again');
-        const at = new Map(); for (const list of [now, old]) for (const r of bc.v2data._normalizeHistory(list)) { const id = r?.tx_hash || r?.txid || r?.hash; if (/^[0-9a-f]{64}$/.test(id || '')) at.set(id, { height: Math.max(0, Number(r.height) || 0), time: Number(r.time) || 0 }); }
-        const ids = [...at.keys()].filter(id => !skip.has(id)).slice(-400), hex = await bc.v2data.fetchBulkHex(ids), rest = ids.filter(id => !hex[id]).slice(-40);
+        const at = new Map(); for (const list of [old, now]) for (const r of bc.v2data._normalizeHistory(list)) { const id = r?.tx_hash || r?.txid || r?.hash; if (/^[0-9a-f]{64}$/.test(id || '') && !at.has(id)) at.set(id, { height: Math.max(0, Number(r.height) || 0), time: Number(r.time) || 0 }); }
+        const want = [...at.keys()].filter(id => !skip.has(id)), kept = await bc.v2data._records.get(want), rows = want.filter(id => kept[id]).map(id => ({ txid: id, ...at.get(id), record: kept[id].record, signer: kept[id].signer, pays: kept[id].pays }));
+        const ids = want.filter(id => !kept[id]).slice(-most), hex = await bc.v2data.fetchBulkHex(ids), rest = ids.filter(id => !hex[id]).slice(-40), read = [];
         const each = (list, f) => Promise.all(Array.from({ length: 4 }, async () => { while (list.length) await f(list.pop()); }));
         await each(rest, async id => { hex[id] = await bc.v2data.fetchTxHex(id).catch(() => null); });
         const txs = ids.flatMap(id => { try { const tx = SDK.Transaction.fromHex(hex[id]); return tx.id('hex') === id ? [{ id, tx }] : []; } catch { return []; } });
-        const parents = await bc.v2data.fetchBulkHex([...new Set(txs.map(x => x.tx.inputs?.[0]?.sourceTXID).filter(Boolean))]), rows = [];
+        const parents = await bc.v2data.fetchBulkHex([...new Set(txs.map(x => x.tx.inputs?.[0]?.sourceTXID).filter(Boolean))]);
         await each([...txs], async ({ id, tx }) => {
           let signer; try { signer = await bc.txEnvelope.provenSender(hex[id], parents); } catch { return; }   // its coin could not be read: not delivered, so it is asked for again
           let record = ''; const pays = [];
@@ -4961,9 +4978,10 @@ if (!bc.v2data) {
             if (m) { if (pays.length < 24) pays.push([SDK.Utils.toBase58Check(SDK.Utils.toArray(m[1], 'hex'), [0]), o.satoshis]); }
             else if (!record && /^(00)?6a/.test(s)) record = new TextDecoder().decode(new Uint8Array((bc.txEnvelope.pushes(s.replace(/^(00)?6a/, '')) || []).join('').match(/../g)?.map(b => parseInt(b, 16)) || []));
           }
-          rows.push({ txid: id, ...at.get(id), record, signer: signer || null, pays });
+          read.push({ txid: id, ...at.get(id), record, signer: signer || null, pays });
         });
-        return { rows, left: ids.length - rows.length };
+        bc.v2data._records.put(read).catch(() => {}); rows.push(...read);
+        return { rows, left: want.length - rows.length, total: at.size };
       },
       // Default: single /history call — WOC's plain history endpoint already
       // includes confirmed txs, and callers that don't need 0-conf visibility
