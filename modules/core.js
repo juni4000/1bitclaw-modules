@@ -11727,12 +11727,59 @@ if (!bc.lightIndex) bc.lightIndex = (() => {
     // included. This is a door, not a lock: the code of an app is public on the chain. The shell asks access() before it opens an app.
     const BUYS = 'bc_v3_app_buys', TRIAL_MS = 5 * 60000;
     const _buys = () => { try { return JSON.parse(localStorage.getItem(BUYS) || '{}') || {}; } catch { return {}; } };
+    const _owners = new Map();
+    // The certificate of an app (nft-core.js), followed through its own transactions. `hint`: the transactions somebody says moved it; one that
+    // does not spend the coin is skipped, and after the last one the chain is asked who spent it. → { minter, holders, last } | null (not such a certificate)
+    async function _deed(appId, origin, hint, read) {
+      if (!/^[0-9a-f]{64}_\d{1,4}$/.test(origin || '')) return null;
+      if (!window.bc_nft) { await bc.loadModule?.('dm-core'); await bc.loadModule?.('nft-core'); }
+      const N = window.bc_nft; if (!N?.deedOf) throw new Error('the page is still loading, try again in a second');
+      const [t, n] = origin.split('_'), known = new Map(), view = async id => { if (!known.has(id)) { const v = N.view(await read(id)); if (v.txid !== id) throw new Error('a record came back wrong, try again in a minute'); known.set(id, v); } return known.get(id); };
+      const v0 = await view(t), d = N.deedOf(v0); if (!d || d.origin !== origin || d.appId !== appId) return null;
+      const told = (await Promise.all([...new Set(hint || [])].filter(x => /^[0-9a-f]{64}$/.test(x) && x !== t).slice(0, 80).map(x => view(x).catch(() => null)))).filter(Boolean);
+      let where = N.openNft(v0, Number(n)); const holders = []; if (!where) return null; if (where.owner) holders.push(where.owner);
+      for (let k = 0; k < 200 && where.kind !== 'gone'; k++) {
+        let v = told.find(x => x.inputs.some(i => i.outpoint === where.outpoint));
+        if (!v) {
+          const [a, b] = where.outpoint.split('_'), s = await Promise.race([bc.v2data.checkOutputSpent(a, Number(b)).catch(() => null), new Promise(r => setTimeout(r, 6000, null))]);
+          if (!s?.spent || !/^[0-9a-f]{64}$/.test(s.spendTxid || '')) {                     // not spent, or nobody can say: the holder is who the bytes name
+            if (!s?.resolved && told.length < new Set((hint || []).filter(x => x !== t)).size) throw new Error('the owner of this app could not be read, try again in a minute');   // a move is known and was not read: paying the one before it is worse than waiting
+            break;
+          }
+          v = await view(s.spendTxid); if (!v.inputs.some(i => i.outpoint === where.outpoint)) break;
+        }
+        const at = v.inputs.findIndex(i => i.outpoint === where.outpoint); let before = 0;
+        for (const i of v.inputs.slice(0, at)) { const [a, b] = i.outpoint.split('_'); before += (await view(a)).outputs[Number(b)].sats; }
+        where = N.step(where, v, before).where; if (where.owner) holders.push(where.owner);
+      }
+      return { minter: d.minter, holders, last: holders[holders.length - 1] || d.minter };
+    }
     const _setBuy = (id, v) => { try { localStorage.setItem(BUYS, JSON.stringify({ ..._buys(), [id]: { ..._buys()[id], ...v } })); } catch {} };
     bc.appStore = {
       price: m => { const n = m?.price?.sats ?? m?.price; return Number.isSafeInteger(n) && n > 0 ? n : 0; },
       // What the author asks for every NFT made in the app: whole US cents, 1 to 50 (manifest `mintFee: { cents }`). Anything else is no fee.
       mintFee: m => { const n = m?.mintFee?.cents; return Number.isSafeInteger(n) && n > 0 && n <= 50 ? n : 0; },
       startTrial(appId) { _setBuy(appId, { trialAt: Date.now() }); },
+      // Who owns an app now, and so who is paid: whoever signed its manifest, or, once the app has a certificate (an NFT, Build App → My apps →
+      // Sell), whoever holds that. The list of apps only says which NFT it is; who made it and who holds it are read from its transactions, and
+      // it counts only if the signer of the manifest made it or held it. → { addr, owners: everybody who ever owned it, deed: origin | null }
+      async owner({ appId, mlTxid }) {
+        const key = appId + mlTxid, c = _owners.get(key); if (c && Date.now() - c.at < 60000) return c.v;
+        const read = async txid => { const hex = await bc.v2data.fetchTxHex(txid); if (!hex) throw new Error('a record could not be read, try again in a minute'); return hex; };
+        const author = await bc.txEnvelope.provenSender(await read(mlTxid)); if (!author) throw new Error('the author of this app could not be read, try again');
+        const list = (await Promise.resolve(bc.data?.fetch?.('apps')).catch(() => null))?.apps, known = list && !Array.isArray(list) && Object.hasOwn(list, appId) ? list[appId] : null;
+        let deeds = known?.deed ? [[known.deed.origin, known.deed.path]] : [];
+        if (!list && bc.v2data?.fetchHistory) {                                          // no list just now: the app's own address on the chain
+          const rows = ((await bc.v2data.fetchHistory(bc.util.addressFromHashtag('#appdeed_' + appId)).catch(() => null)) || []).map(r => r.tx_hash || r.txid);
+          deeds = rows.slice(0, 5).map(t => [t + '_0', rows]);
+        }
+        let v = { addr: author, owners: [author], deed: null };
+        for (const [origin, hint] of deeds) {
+          const d = await _deed(appId, origin, hint, read);
+          if (d && (d.minter === author || d.holders.includes(author))) { v = { addr: d.last, owners: [...new Set([author, d.minter, ...d.holders])], deed: origin }; break; }
+        }
+        _owners.set(key, { at: Date.now(), v }); return v;
+      },
       async access({ appId, mlTxid, price }) {
         const me = bc.wallet?.getAddress?.() || '', mine = _buys()[appId] || {}, prefix = `APP_BUY|1|${appId}|`; let unsure = false;
         if (me && mine.buyer === me) return { ok: true };
@@ -11743,7 +11790,7 @@ if (!bc.lightIndex) bc.lightIndex = (() => {
           const p = await bc.txEnvelope.parse({ rawtx: hex }), ok = p.ok && p.txid === String(txid).toLowerCase();
           return { rec: ok ? String(p.records[0]?.record || '') : '', outs: ok ? p.outputs : [], signer: () => ok ? bc.txEnvelope.provenSender(hex) : null };
         };
-        const author = await (await read(mlTxid)).signer(); if (!author) throw new Error('the author of this app could not be read, try again');
+        const { addr: author, owners } = await this.owner({ appId, mlTxid });               // `author` = who is paid now; what earlier owners were paid counts too
         if (me === author) return { ok: true, author };
         const yes = () => { _setBuy(appId, { buyer: me }); return { ok: true, author }; };
         if (me) {
@@ -11757,8 +11804,8 @@ if (!bc.lightIndex) bc.lightIndex = (() => {
             try {
               const b = await read(r.tx_hash || r.txid); if (!b.rec.startsWith(prefix) || await b.signer() !== me) continue;
               const ml = b.rec.split('|')[3], m = ml === mlTxid ? null : await read(ml), f = m?.rec.split('|');
-              let asked = price; if (m) { try { asked = f[0] === 'ML' && f[1] === appId && await m.signer() === author ? this.price(JSON.parse(f.slice(4).join('|'))) : 0; } catch (e) { if (!(e instanceof SyntaxError)) throw e; asked = 0; } }
-              if (asked > 0 && b.outs.reduce((n, o) => n + (o.address === author ? Number(o.satoshis) : 0), 0) >= asked) return yes();
+              let asked = price; if (m) { try { asked = f[0] === 'ML' && f[1] === appId && owners.includes(await m.signer()) ? this.price(JSON.parse(f.slice(4).join('|'))) : 0; } catch (e) { if (!(e instanceof SyntaxError)) throw e; asked = 0; } }
+              if (asked > 0 && owners.some(a => b.outs.reduce((n, o) => n + (o.address === a ? Number(o.satoshis) : 0), 0) >= asked)) return yes();
             } catch { unread++; }
           }
           if (unread) throw new Error('it could not be checked whether you have bought this app, try again in a minute');
@@ -11768,7 +11815,7 @@ if (!bc.lightIndex) bc.lightIndex = (() => {
       async buy({ appId, mlTxid, price, author, name }) {
         const me = bc.wallet?.getAddress?.(); if (!me) throw new Error('Connect a wallet first.');
         if ((await bc.outbox.list()).some(d => !d.txid && String(d.record || '').startsWith(`APP_BUY|1|${appId}|`))) return;      // already waiting there
-        await bc.outbox.addDraft({ label: `Buy the app “${String(name || appId).slice(0, 50)}”: ${price} sats to its author`, type: 'tx', record: `APP_BUY|1|${appId}|${mlTxid}|${price}|${Math.floor(Date.now() / 1000)}`,
+        await bc.outbox.addDraft({ label: `Buy the app “${String(name || appId).slice(0, 50)}”: ${price} sats to its owner`, type: 'tx', record: `APP_BUY|1|${appId}|${mlTxid}|${price}|${Math.floor(Date.now() / 1000)}`,
           anchors: ['#appbuy_' + appId, `#appbuy_${appId}_${me}`], source: 'v3-build-app', step: 'app:buy', meta: { appId, agentHold: true, escrowOutput: { address: author, satoshis: price } } });
         window.dispatchEvent(new CustomEvent('bc:outbox:updated'));
       },

@@ -201,12 +201,16 @@ Optional:
                  are included. A door, not a lock: the code of every app is public.
     mintFee      { "cents": 1 }: your fee for every NFT made in the app, whole US cents,
                  1 to 50. Needs the permission nft. The same transaction pays it straight to
-                 the address that signed the manifest. The person sees it in the Outbox.
+                 the owner of the app. The person sees it in the Outbox.
                  You pay nothing in your own app.
 
 The site takes nothing from either.
 
-Who owns an app: the address that signed the first record of its appId. Records for the same appId signed by anybody else are dropped. So you can sell the use of your app (price), but there is no way yet to hand the app itself over to another address; its name can be sold on the DNS page. Keep the key of that wallet: without it there are no updates. To ship an update, publish again from the same wallet (My apps, Update). People get "Update available" and decide themselves; the last 10 versions can be installed from the app's page.
+Who owns an app: the address that signed the first record of its appId. Records for the same appId signed by anybody else are dropped. Keep the key of that wallet: without it there are no updates.
+
+You can sell the whole app. My apps, Sell the app: the app gets a certificate, an ordinary 1Sat NFT, made once. From then on whoever holds that NFT owns the app: only they can publish new versions at the same link, and price and mintFee are paid to them. You set a price for the NFT, send it to an address or keep it. The buyer pays and gets the app in one transaction, the whole price is yours, the site takes nothing. Not part of the sale: the .bit name (sell or transfer it on the DNS page), your source files, your other apps. People who already have the app keep it, and see that its owner changed before they update. An app that waits for an update from its new owner keeps working.
+
+To ship an update, publish again from the same wallet (My apps, Update). People get "Update available" and decide themselves; the last 10 versions can be installed from the app's page.
 
 ## 4. Where people find it
 
@@ -472,6 +476,15 @@ Your own app may write any text. Start it with a word of your own.
     }
     return [...byId.values()].map(a => rejected[a.appId] ? { ...a, hijackAttempts: rejected[a.appId] } : a);
   }
+  // The list read from the chain, without the index, does not know which apps were sold. For each app that has something at the address of its
+  // certificate the owner is read from the certificate itself; versions of the new owner come back with the index.
+  async function _withOwners(apps) {
+    const _bc = bc(); if (!_bc?.appStore?.owner) return apps;
+    return Promise.all(apps.map(async (a, n) => {
+      if (n >= 60) return a;
+      try { const o = await _bc.appStore.owner({ appId: a.appId, mlTxid: a.txid }); return o.deed ? { ...a, authorAddr: o.addr, founderAddr: a.authorAddr } : a; } catch { return a; }
+    }));
+  }
 
   // ── 0-conf fast path: watch #APPS over UMS so a just-published app shows up
   // in Browse in under a second instead of waiting ~10min for WOC confirmation
@@ -586,7 +599,7 @@ Your own app may write any text. Start it with a word of your own.
       }
 
       if (rawRecords.length) {
-        _apps = await _parseAppRecords(rawRecords);
+        _apps = await _withOwners(await _parseAppRecords(rawRecords));
         window.__v3ab_apps = _apps;
         _loading = false; _render(); return;
       }
@@ -625,7 +638,7 @@ Your own app may write any text. Start it with a word of your own.
           rows.push({ text, txid: row.txid || row.tx_hash, ts: row.time || 0, height: row.height || 0 });
         } catch {}
       }
-      _apps = await _parseAppRecords(rows);
+      _apps = await _withOwners(await _parseAppRecords(rows));
       window.__v3ab_apps = _apps; // expose for install handler
     } catch (e) {
       // BUG #6 fix: a genuine thrown error (not just a timeout, handled
@@ -664,7 +677,21 @@ Your own app may write any text. Start it with a word of your own.
   const HIDDEN_WHY = { rights: 'a complaint about somebody else’s rights', illegal: 'illegal content', fraud: 'deceiving people' };
   const _price = app => bc()?.appStore?.price(app) || 0;
   const _fee = app => bc()?.appStore?.mintFee?.(app) || 0;
-  const _priceTag = app => _price(app) ? `<span title="Paid once, straight to the author" style="background:rgba(88,166,255,.15);color:var(--c-blue,#58a6ff);border-radius:99px;padding:1px 8px;font-size:11px;font-weight:700">${_price(app)} sats</span>` : '';
+  const _priceTag = app => _price(app) ? `<span title="Paid once, straight to the owner" style="background:rgba(88,166,255,.15);color:var(--c-blue,#58a6ff);border-radius:99px;padding:1px 8px;font-size:11px;font-weight:700">${_price(app)} sats</span>` : '';
+  // The whole app is for sale: its certificate is an NFT with a price (indexers/apps/apps_indexer.mjs `deed`). The page of that NFT sells it.
+  const _onSale = app => app?.deed?.status === 'listed' && app.deed.price > 0 && /^[0-9a-f]{64}_\d{1,4}$/.test(app.deed.origin) ? app.deed.price : 0;
+  let _satsPerUsd = 0, _rateP = null;
+  function _loadRate(tries = 5) {
+    if (_satsPerUsd || _rateP) return;
+    _rateP = Promise.resolve(bc()?.loadModule?.('pay-core')).then(() => bc()?.pay?.quote?.()).catch(() => null).then(q => {
+      _rateP = null; if (+q?.satsPerUsd > 0) { _satsPerUsd = +q.satsPerUsd; if (['detail', 'mine'].includes(_tab) || (_tab === 'browse' && document.activeElement?.id !== 'v3ab-search')) _render(); }   // not under somebody who is typing
+      else if (tries > 1 && $('v3ab-content')) setTimeout(() => _loadRate(tries - 1), 4000);
+    });
+  }
+  const _money = sats => { const c = _satsPerUsd ? sats / _satsPerUsd * 100 : 0; return !c ? `${Number(sats).toLocaleString('en-US')} sats` : c < 99.5 ? (c < 9.95 ? +c.toFixed(1) : Math.round(c)) + '¢' : '$' + (c / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); };
+  const _nftHref = origin => '/nft/i/' + encodeURIComponent(origin);
+  window.__v3ab_nft = function(origin, ev) { if (ev && (ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.button)) return true; ev?.preventDefault?.(); ev?.stopPropagation?.(); _ctx?.navigate?.('nft', ['i', origin]); return false; };
+  const _saleTag = app => _onSale(app) ? `<a href="${_nftHref(app.deed.origin)}" onclick="return __v3ab_nft(${jsq(app.deed.origin)},event)" title="The app itself is for sale: whoever buys it publishes its next versions and gets its income" style="background:rgba(63,185,80,.15);color:var(--c-green,#3fb950);border-radius:99px;padding:1px 8px;font-size:11px;font-weight:700;text-decoration:none">For sale: ${_money(_onSale(app))}</a>` : '';
   let _search = '';
   let _category = '';     // '' = all
   let _sortMode = 'boosted'; // 'boosted' | 'new' | 'name'
@@ -712,7 +739,9 @@ Your own app may write any text. Start it with a word of your own.
       boosted: (a, b) => (isBoosted(b) ? b.lockSats||0 : 0) - (isBoosted(a) ? a.lockSats||0 : 0) || (b._ts||0) - (a._ts||0),
       new:     (a, b) => (b._ts||0) - (a._ts||0),
       name:    (a, b) => (a.name||'').localeCompare(b.name||''),
+      sale:    (a, b) => !!_onSale(b) - !!_onSale(a) || _onSale(a) - _onSale(b),
     };
+    if (safeApps.some(_onSale)) _loadRate();
     const list = [...filtered].sort(sorters[_sortMode] || sorters.boosted);
 
     const catCounts = {};
@@ -732,6 +761,7 @@ Your own app may write any text. Start it with a word of your own.
           <option value="boosted" ${_sortMode==='boosted'?'selected':''}>Sort: Boosted first</option>
           <option value="new" ${_sortMode==='new'?'selected':''}>Sort: Newest</option>
           <option value="name" ${_sortMode==='name'?'selected':''}>Sort: Name</option>
+          <option value="sale" ${_sortMode==='sale'?'selected':''}>Sort: For sale first</option>
         </select>
       </div>
       ${list.length === 0 ? `<div class="v3ab-empty">${safeApps.length === 0 ? 'Nobody has published an app yet.<br>Yours can be the first: write it, or have the Copilot write it, try it here, publish it.<br><br><button class="v3ab-btn v3ab-btn--primary" onclick="__v3ab_setTab(\'create\')">Create an app</button> <a class="v3ab-btn v3ab-btn--ghost" style="text-decoration:none" href="/dev" target="_blank" rel="noopener">How it works</a>' : 'No matches.'}</div>` : ''}
@@ -800,7 +830,7 @@ Your own app may write any text. Start it with a word of your own.
     // counted by the indexer (app.hijackAttempts in the snapshot) or by the
     // client-side chain-fallback parse (_parseAppRecords above).
     const hijackBadge = (app.hijackAttempts || 0) > 0
-      ? `<span title="${app.hijackAttempts} republish attempt(s) from a different address were rejected (anti-hijack). The listed version is still the original author's." style="background:rgba(248,81,73,.15);color:var(--c-red,#f85149);border-radius:99px;padding:1px 7px;font-size:9px;font-weight:700">⚠ contested</span>`
+      ? `<span title="${app.hijackAttempts} republish attempt(s) from a different address were rejected (anti-hijack). The listed version is by the owner of the app." style="background:rgba(248,81,73,.15);color:var(--c-red,#f85149);border-radius:99px;padding:1px 7px;font-size:9px;font-weight:700">⚠ contested</span>`
       : '';
     // Phase 5.2 — anonymous APP_INSTALL| pings counted by the indexer on #app_<txid12>
     const installsBadge = (app.installs || 0) > 0
@@ -824,7 +854,7 @@ Your own app may write any text. Start it with a word of your own.
       <div class="v3ab-card-head" style="cursor:pointer" onclick="__v3ab_openDetail(${jId})" title="View details">
         <div class="v3ab-icon">${icon}</div>
         <div>
-          <div class="v3ab-card-name">${name} ${_priceTag(app)} ${boostBadge} ${justPublishedBadge} ${hijackBadge} ${installsBadge}</div>
+          <div class="v3ab-card-name">${name} ${_priceTag(app)} ${_saleTag(app)} ${boostBadge} ${justPublishedBadge} ${hijackBadge} ${installsBadge}</div>
           ${ver || dnsChip ? `<div class="v3ab-card-ver">${ver ? 'v' + ver : ''} ${dnsChip}</div>` : ''}
         </div>
       </div>
@@ -897,7 +927,9 @@ Your own app may write any text. Start it with a word of your own.
         </div>
         <div style="margin:12px 0;font-size:13px;color:var(--c-text2,#8b949e);white-space:pre-wrap">${desc || '<span style="opacity:.5">No description</span>'}</div>
         ${authorPfId ? `<div style="font-size:12px;margin-bottom:6px"><a href="#" onclick="__v3ab_goProfile(${jsq(app.authorPfId)});return false" style="color:var(--c-accent)">👤 by ${authorPfId}</a></div>` : ''}
-        ${app.authorAddr ? `<div class="v3ab-hint" style="margin-bottom:6px">Signed by ${_esc(app.authorAddr)}</div>` : ''}
+        ${app.authorAddr ? `<div class="v3ab-hint" style="margin-bottom:6px;overflow-wrap:anywhere">Owner: ${_esc(app.authorAddr)}${app.founderAddr && app.founderAddr !== app.authorAddr ? `. First published by ${_esc(app.founderAddr)}${app.deed?.since ? ', changed hands on ' + new Date(app.deed.since).toLocaleDateString() : ''}` : ''}</div>` : ''}
+        ${_onSale(app) ? `<div style="background:rgba(63,185,80,.08);border:1px solid rgba(63,185,80,.35);border-radius:8px;padding:10px 12px;margin:8px 0;font-size:13px"><b>This app is for sale: ${_money(_onSale(app))}</b><div class="v3ab-hint" style="margin:4px 0 8px">Whoever buys it publishes its next versions and gets its income.</div><a class="v3ab-btn v3ab-btn--primary" style="text-decoration:none;display:inline-block" href="${_nftHref(app.deed.origin)}" onclick="return __v3ab_nft(${jsq(app.deed.origin)},event)">See the offer</a></div>`
+          : app.deed?.origin ? `<div class="v3ab-hint" style="margin-bottom:6px">The app is an NFT: <a href="${_nftHref(app.deed.origin)}" onclick="return __v3ab_nft(${jsq(app.deed.origin)},event)" style="color:var(--c-accent)">its certificate</a></div>` : ''}
         <div class="v3ab-hint" style="margin-bottom:6px">Runs in a closed frame: it cannot see your key or this site’s data. Anything it wants to publish waits for you in the Outbox.</div>
         ${(app.hijackAttempts || 0) > 0 ? `<div style="font-size:11px;margin-bottom:6px;background:rgba(248,81,73,.08);border:1px solid rgba(248,81,73,.3);border-radius:6px;padding:6px 10px;color:var(--c-red,#f85149)">⚠ ${app.hijackAttempts} republish attempt(s) for this appId from a different address were rejected (anti-hijack). You are seeing the original author's version.</div>` : ''}
         ${(app.installs || 0) > 0 ? `<div style="font-size:12px;margin-bottom:6px;color:var(--c-text2,#8b949e)">⬇ ${app.installs} anonymous install ping${app.installs > 1 ? 's' : ''}</div>` : ''}
@@ -921,7 +953,7 @@ Your own app may write any text. Start it with a word of your own.
           }
           ${txid ? `<button class="v3ab-btn v3ab-btn--ghost" onclick="__v3ab_boostApp(${jTx},${jName})">⚡ Boost</button>` : ''}
         </div>
-        ${_price(app) ? `<div class="v3ab-hint" style="margin-top:10px">Paid once, straight to the author, later versions included. You can look for 5 minutes before paying.${app.sales ? ` Bought from ${app.sales} address${app.sales > 1 ? 'es' : ''}.` : ''}</div>` : ''}
+        ${_price(app) ? `<div class="v3ab-hint" style="margin-top:10px">Paid once, straight to the owner of the app, later versions included. You can look for 5 minutes before paying.${app.sales ? ` Bought from ${app.sales} address${app.sales > 1 ? 'es' : ''}.` : ''}</div>` : ''}
         ${_fee(app) ? `<div class="v3ab-hint" style="margin-top:10px">For every NFT made in it the author gets ${_fee(app)}¢. You see the payment before you send.</div>` : ''}
         ${_versionsHtml(app)}
         <div class="v3ab-bar" style="margin-top:12px"><button class="v3ab-btn v3ab-btn--ghost" onclick="__v3ab_report(${jId})">Report this app</button></div>
@@ -1188,7 +1220,9 @@ Your own app may write any text. Start it with a word of your own.
     const permNote = Array.isArray(latest.permissions) && latest.permissions.length
       ? `\nPermissions in the new manifest: ${latest.permissions.join(', ')} (enforced from the new manifest at every mount)`
       : '';
+    const by = t => (latest.versions || []).find(v => v.txid === t)?.by, was = by(installed.txid), now = by(latest.txid);
     const msg = `Update "${latest.name || appId}"?\n\n` +
+      (now && was && now !== was ? `This app has a new owner. The version you have is by ${was}, the new one is by ${now}. Your data of this app stays, and the new owner's code will be able to read it.\n\n` : '') +
       `Installed: ${String(installed.txid).slice(0, 16)}…${installed.version ? ' (v' + installed.version + ')' : ''}\n` +
       `Latest:    ${latest.txid.slice(0, 16)}…${latest.version ? ' (v' + latest.version + ')' : ''}${permNote}\n\n` +
       `Your app data (bc.store) is kept — only the pinned code/manifest changes.`;
@@ -1300,11 +1334,13 @@ Your own app may write any text. Start it with a word of your own.
       const mine = new Map(_apps.filter(a => a.authorAddr === addr).map(a => [a.appId, a]));
       for (const h of [...(_bc.txHistory?.list?.() || [])].reverse()) {
         if (h.step !== 'publish:app' || !h.txid || (h.fromAddr && h.fromAddr !== addr) || !h.record?.startsWith('ML|')) continue;
-        const f = h.record.split('|'), ts = Math.floor((h.broadcastedAt || 0) / 1000);
+        const f = h.record.split('|'), ts = Math.floor((h.broadcastedAt || 0) / 1000), known = _apps.find(a => a.appId === f[1]);
+        if (known?.authorAddr && known.authorAddr !== addr) continue;                      // it was mine and I sold it
         if ((mine.get(f[1])?._ts || mine.get(f[1])?.ts || 0) >= ts) continue;
         try { mine.set(f[1], { ...JSON.parse(f.slice(4).join('|')), appId: f[1], txid: h.txid, authorAddr: addr, _ts: ts }); } catch {}
       }
       _myApps = [...mine.values()];
+      await _readDeedDrafts(); _loadRate();
       _render();
 
       // Load ATP boost records from #APP_TOP_20
@@ -1437,25 +1473,103 @@ Your own app may write any text. Start it with a word of your own.
         </div>
         ${boostInfo}
         ${reclaimButtons ? `<div style="margin-top:6px">${reclaimButtons}</div>` : ''}
-        <div class="v3ab-card-footer" style="margin-top:8px">
+        <div class="v3ab-card-footer" style="margin-top:8px;flex-wrap:wrap">
           ${txid ? `<button class="v3ab-btn v3ab-btn--primary" onclick="__v3ab_openApp(${jTx},${jId})">▶ Open</button>` : ''}
           <button class="v3ab-btn v3ab-btn--ghost" onclick="__v3ab_editApp(${jId})">✏ Update</button>
           ${!dns ? `<button class="v3ab-btn v3ab-btn--ghost" onclick="__v3ab_registerDns(${jTx},${jDns})">🌐 DNS</button>` : `<button class="v3ab-btn v3ab-btn--ghost" onclick="__v3ab_copyLink(${jDns},${jTx})">🔗 Link</button>`}
           <button class="v3ab-btn v3ab-btn--ghost" onclick="__v3ab_boostApp(${jTx},${jName})" title="Lock sats to boost in Browse" style="font-size:11px">⚡ Boost</button>
+          ${_deedOf(app).st === 'none' ? `<button class="v3ab-btn v3ab-btn--ghost" onclick="__v3ab_sellApp(${jId})">🏷 Sell the app</button>` : ''}
         </div>
+        ${_deedLine(app)}
       </div>`;
     }).join('')}</div>`;
   }
 
   window.__v3ab_reloadMine = async function() { await _loadMyApps(); _renderMyApps(); };
+
+  // ── Selling the app itself ────────────────────────────────────────────────
+  // The app gets a certificate: an ordinary 1Sat NFT whose record names the app (nft-core.js § the certificate of an app). Whoever holds it owns
+  // the app. It is made once, by the publisher; the price, the sale, a gift and taking it off sale are the page of that NFT (/nft/i/<origin>).
+  /** → { st: 'none' | 'waiting' (in the Outbox) | 'sent' (the index does not have it yet) | 'made', origin? } */
+  function _deedOf(app) {
+    if (app.deed?.origin) return { st: 'made', origin: app.deed.origin };
+    const h = (bc()?.txHistory?.list?.() || []).find(x => x.step === 'app:deed' && x.txid && x.status !== 'failed' && x.meta?.appId === app.appId);
+    if (h) return { st: 'sent', origin: h.txid + '_0' };
+    return { st: _deedDrafts.has(app.appId) ? 'waiting' : 'none' };
+  }
+  let _deedDrafts = new Set();   // apps whose certificate waits in the Outbox
+  async function _readDeedDrafts() {
+    const l = await Promise.resolve(bc()?.outbox?.list?.()).catch(() => []);
+    _deedDrafts = new Set((l || []).filter(d => d.step === 'app:deed' && !d.txid && !['sent', 'rejected', 'failed'].includes(d.status)).map(d => d.meta?.appId));
+  }
+  function _deedLine(app) {
+    const d = _deedOf(app), box = (t, b = '') => `<div class="v3ab-hint" style="margin-top:8px;display:flex;gap:8px;align-items:center;flex-wrap:wrap"><span>${t}</span>${b}</div>`;
+    const link = t => `<a class="v3ab-btn v3ab-btn--ghost" style="text-decoration:none" href="${_nftHref(d.origin)}" onclick="return __v3ab_nft(${jsq(d.origin)},event)">${t}</a>`;
+    if (d.st === 'waiting') return box('The certificate of this app waits in the Outbox.', '<button class="v3ab-btn v3ab-btn--ghost" onclick="__v3ab_goOutbox()">Open the Outbox</button>');
+    if (d.st === 'sent') return box('The certificate is made. You can set a price now; people can buy when it is in a block, usually in about 10 minutes.', link('Set a price'));
+    if (d.st === 'made') return _onSale(app) ? box(`On sale for <b>${_money(_onSale(app))}</b>.`, link('See the offer')) : box('This app has a certificate. Whoever holds it owns the app.', link('Sell or give away'));
+    return '';
+  }
+  window.__v3ab_goOutbox = () => _ctx?.navigate?.('outbox');
+
+  // The picture of the certificate: the icon and the name of the app, drawn here. JPEG, about 30 KB.
+  async function _deedPicture(app) {
+    const S = 800, c = document.createElement('canvas'); c.width = c.height = S; const g = c.getContext('2d'), own = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(app.color || ''), hue = [...String(app.appId)].reduce((n, x) => (n * 31 + x.charCodeAt(0)) >>> 0, 7) % 360;
+    const bg = g.createLinearGradient(0, 0, S, S); bg.addColorStop(0, own ? `rgb(${own.slice(1).map(x => Math.round(parseInt(x, 16) * .45)).join(',')})` : `hsl(${hue} 45% 22%)`); bg.addColorStop(1, own ? `rgb(${own.slice(1).map(x => Math.round(parseInt(x, 16) * .14)).join(',')})` : `hsl(${(hue + 50) % 360} 50% 10%)`); g.fillStyle = bg; g.fillRect(0, 0, S, S);
+    g.strokeStyle = 'rgba(255,255,255,.28)'; g.lineWidth = 3; g.strokeRect(34, 34, S - 68, S - 68); g.textAlign = 'center'; g.fillStyle = '#fff';
+    const font = (w, px) => { g.font = `${w} ${px}px system-ui, -apple-system, "Segoe UI", sans-serif`; };
+    const line = (t, y, w, px, min) => { do font(w, px); while (g.measureText(t).width > S - 130 && (px -= 2) > min); while (g.measureText(t).width > S - 130 && t.length > 2) t = t.slice(0, -2) + '…'; g.fillText(t, S / 2, y); };
+    font(400, 210); g.fillText([...String(app.icon || '📦')].slice(0, 4).join(''), S / 2, 345);
+    line(String(app.name || app.appId).slice(0, 60), 470, 700, 78, 34);
+    g.fillStyle = 'rgba(255,255,255,.85)'; line('Whoever holds this NFT owns the app', 545, 500, 34, 20);
+    g.fillStyle = 'rgba(255,255,255,.65)'; line('1bitclaw.com/a/' + app.appId, 700, 400, 27, 15);
+    for (const q of [.88, .78, .66]) { const b = await new Promise(r => c.toBlob(r, 'image/jpeg', q)); if (b && b.type === 'image/jpeg' && b.size < 60000) return new Uint8Array(await b.arrayBuffer()); }
+    throw new Error('the picture could not be drawn in this browser');
+  }
+  window.__v3ab_sellApp = async function(appId) {
+    const app = _myApps.find(a => a.appId === appId), _bc = bc(); if (!app) return;
+    const open = document.getElementById('v3ab-deed'); if (open) open.remove();
+    let bytes, N;
+    try {
+      if (!window.bc_nft) { await _bc.loadModule('dm-core'); await _bc.loadModule('nft-core'); }
+      N = window.bc_nft; if (!N?.deedRecord) throw new Error('Reload the page to get the new version of the site, then try again.');
+      if ((await _bc.appStore.owner({ appId, mlTxid: app.txid })).addr !== _bc.wallet.getAddress()) throw new Error('This wallet does not own the app.');
+      bytes = await _deedPicture(app);
+    } catch (e) { _toast(e?.message || String(e), 7000); return; }
+    const url = URL.createObjectURL(new Blob([bytes], { type: 'image/jpeg' })), fee = Math.ceil(bytes.length / 10) + 500, wrap = document.createElement('div'); wrap.id = 'v3ab-deed';
+    wrap.style.cssText = 'position:fixed;inset:0;z-index:9500;background:rgba(0,0,0,.6);display:flex;align-items:center;justify-content:center;padding:14px';
+    wrap.innerHTML = `<div role="dialog" aria-modal="true" aria-label="Sell the app" style="background:var(--c-bg2,#161b22);border:1px solid var(--c-border,#30363d);border-radius:12px;padding:20px;max-width:440px;width:100%;max-height:92vh;overflow:auto;box-sizing:border-box;font-size:13px;line-height:1.55">
+      <div style="font-weight:700;font-size:16px;margin-bottom:10px">Sell “${_esc(app.name)}”</div>
+      <img alt="The certificate of the app" src="${url}" style="display:block;width:min(200px,60%);border-radius:10px;margin:0 auto 14px">
+      <div>First the app becomes an NFT, its certificate. <b>Whoever holds the certificate owns the app:</b></div>
+      <ul style="margin:6px 0 10px;padding-left:20px"><li>only they can publish new versions, at the same link;</li><li>the price of the app and the fee per NFT are paid to them.</li></ul>
+      <div>You make it once. Then you set a price, give it away or keep it. The buyer pays and gets the certificate in one transaction, and the whole price is yours.</div>
+      <div style="margin-top:10px"><b>Not part of the sale:</b>${app.dnsName ? ` the name ${_esc(app.dnsName)}.bit (sell or transfer it on the DNS page),` : ''} your source files, your other apps. People who already have the app keep it.</div>
+      <div style="margin-top:10px;color:var(--c-orange,#d29922)">This cannot be undone: from then on the app follows the certificate, not your address.</div>
+      <div class="v3ab-hint" style="margin-top:10px">Costs about ${fee.toLocaleString('en-US')} sats${_satsPerUsd ? ` (${_money(fee)})` : ''} for the network. The site takes nothing.</div>
+      <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:16px"><button class="v3ab-btn v3ab-btn--ghost" data-no>Cancel</button><button class="v3ab-btn v3ab-btn--primary" data-ok>Make the certificate</button></div></div>`;
+    const end = () => { document.removeEventListener('keydown', key, true); URL.revokeObjectURL(url); wrap.remove(); }, key = e => { if (e.key === 'Escape') { e.stopPropagation(); end(); } };
+    wrap.onclick = e => { if (e.target === wrap) end(); }; wrap.querySelector('[data-no]').onclick = end; document.addEventListener('keydown', key, true); document.body.appendChild(wrap); wrap.querySelector('[data-ok]').focus();
+    wrap.querySelector('[data-ok]').onclick = async ev => {
+      ev.target.disabled = true;
+      try {
+        await _readDeedDrafts(); if (_deedOf(app).st !== 'none') { end(); _renderMyApps(); return; }                      // a second one would never count
+        const name = `${String(app.name).slice(0, 60)}, the app`;
+        await _bc.outbox.addDraft({ label: `Certificate of the app “${String(app.name).slice(0, 50)}”: whoever holds it owns the app`, type: 'tx', plannedActionKind: 'ordinal_inscribe', source: 'v3-build-app', step: 'app:deed', sats: 3, fee: `≈ ${fee} sat`,
+          anchors: ['#MINT', '#appdeed_' + appId], meta: { action: 'app_deed', appId, agentHold: true, name, contentType: 'image/jpeg', contentHex: N.toHex(bytes), record: N.deedRecord(appId, name) } });
+        window.dispatchEvent(new CustomEvent('bc:outbox:updated')); end(); await _readDeedDrafts(); _renderMyApps();
+        _toast('The certificate is in the Outbox. Send it, then set the price here.', 8000);
+      } catch (e) { ev.target.disabled = false; _toast(e?.message || String(e), 7000); }
+    };
+  };
   // Change a published app: the form is filled from its manifest, its code is read back from the chain. Same appId + same wallet = an update.
   window.__v3ab_editApp = async function(appId) {
     const app = _myApps.find(a => a.appId === appId) || _findApp(appId);
     if (!app) return;
     const refs = Array.isArray(app.mainChunks) && app.mainChunks.length ? app.mainChunks : [app.main].filter(Boolean);
-    const known = new Set(['name','icon','description','version','color','category','dnsName','authorPfId','authorAddr','main','mainChunks','permissions','contracts','appId','id','txid','ts','lockSats','expiresAt','hijackAttempts','installs','price','mintFee','sales','versions']);
+    const known = new Set(['name','icon','description','version','color','category','dnsName','authorPfId','authorAddr','main','mainChunks','permissions','contracts','appId','id','txid','ts','lockSats','expiresAt','hijackAttempts','installs','price','mintFee','sales','versions','deed','founderAddr']);
     _form = { ..._blank(), appId, name: app.name || '', icon: app.icon || '', desc: app.description || '', cat: app.category || '', color: app.color || '', dns: app.dnsName || '',
-      ver: String(app.version || '1.0').replace(/(\d+)(?!.*\d)/, n => String(+n + 1)), author: app.authorPfId || '', main: refs.join(', '), perms: app.permissions || [], price: String(_price(app) || ''), fee: String(_fee(app) || ''),
+      ver: String(app.version || '1.0').replace(/(\d+)(?!.*\d)/, n => String(+n + 1)), author: app.founderAddr && app.founderAddr !== app.authorAddr && app.versions?.[0]?.by !== app.authorAddr ? '' : app.authorPfId || '', main: refs.join(', '), perms: app.permissions || [], price: String(_price(app) || ''), fee: String(_fee(app) || ''),
       contracts: (app.contracts || []).map(c => c?.name).filter(Boolean).join(', '),
       extras: Object.entries(app).filter(([k, v]) => !known.has(k) && /^[0-9a-f]{64}$/i.test(v)).map(([key, txid]) => ({ key, txid })) };
     _saveForm(); window.__v3ab_setTab('create');
@@ -1789,6 +1903,9 @@ Your own app may write any text. Start it with a word of your own.
     const useRefs = refs.length && (unchanged || !f.appId);      // ids typed by hand win over the text of a new app; an edited app sends its new code
     if (!useRefs && !f.code.trim()) return say('There is no code yet.');
     if (!useRefs && !_registers(f.code)) return say('The code does not register an app, so nothing would open. See the note under the code.');
+    const own = f.appId && _apps.find(a => a.appId === f.appId);
+    if (own?.deed && own.authorAddr && own.authorAddr !== _bc.wallet?.getAddress?.()) return say('This wallet does not own the app any more, so its new version would not count.');
+    if (own?.deed?.settled === false && own.founderAddr !== own.authorAddr) return say('Your purchase of the app is not in a block yet, and a version published before it does not count. Try again in about ten minutes.');
     if (_busy) return; _busy = true;
     try {
       const p = _pub(); if (p && p.stage !== 'done' && !(await _confirmAsync(`“${p.name}” is not finished. Forget it and publish this one?`))) return;
@@ -1828,6 +1945,7 @@ Your own app may write any text. Start it with a word of your own.
     }
     _renderPub();
   }
+  window.addEventListener('bc:txhistory:updated', () => { if (_tab === 'mine' && $('v3ab-content')) _readDeedDrafts().then(() => { if (_tab === 'mine') _renderMyApps(); }); });
   window.addEventListener('bc:txhistory:updated', () => { try { _advance(); } catch (e) { console.warn('[build-app] publish', e); } });
 
   function _renderPub() {
@@ -2270,7 +2388,7 @@ Your own app may write any text. Start it with a word of your own.
       title:       'App Builder',
       icon:        '🏗',
       color:       '#7c3aed',
-      version:     '3.1.0',
+      version:     '3.2.0',
       description: 'Browse, install & publish BSV blockchain apps via ML manifests',
       spec:        MODULE_SPEC,   // full technical requirements — access via meta.spec
       deepLinks: {

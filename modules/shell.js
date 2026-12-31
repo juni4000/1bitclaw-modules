@@ -3256,6 +3256,7 @@
   window.BitClawV2Modules = window.BitClawV2Modules || {};
 
   const _loading = {};
+  bc.loadModule = name => _loadModule(name);   // for the services in core.js, which has no scope of its own to load a module from
   function _loadModule(name) {
     if (window.BitClawV2Modules[name]) return Promise.resolve();
     if (_loading[name]) return _loading[name];
@@ -3733,12 +3734,12 @@
     const card = (left, note = '') => {
       container.innerHTML = `<div style="height:100%;overflow:auto;padding:32px 16px;box-sizing:border-box;text-align:center;font-size:14px;line-height:1.5">
         <div style="font-size:36px" data-i></div><div style="font-weight:700;font-size:18px;margin:8px 0" data-n></div>
-        <div><b>${price} sats</b>, paid once, straight to the author. Later versions are included.</div>
+        <div><b>${price} sats</b>, paid once, straight to the owner of the app. Later versions are included.</div>
         <div style="display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin:18px 0">
           <button data-b style="background:var(--c-accent);color:#000;font-weight:700;border:none;border-radius:8px;padding:10px 18px;cursor:pointer">Buy for ${price} sats</button>
           ${left > 0 ? `<button data-l style="background:transparent;border:1px solid var(--c-border2);color:var(--c-text);border-radius:8px;padding:10px 18px;cursor:pointer">Look for ${Math.max(1, Math.round(left / 60000))} minutes</button>` : ''}
         </div><div data-m role="status" style="color:var(--c-text2);font-size:13px">${note}</div>
-        <div style="color:var(--c-text2);font-size:12px;margin-top:14px;overflow-wrap:anywhere">Author: ${_escHtml(a.author)}. A payment cannot be taken back.</div></div>`;
+        <div style="color:var(--c-text2);font-size:12px;margin-top:14px;overflow-wrap:anywhere">Owner: ${_escHtml(a.author)}. A payment cannot be taken back.</div></div>`;
       container.querySelector('[data-i]').textContent = icon || '📦'; container.querySelector('[data-n]').textContent = name || appId;
       const say = container.querySelector('[data-m]'), l = container.querySelector('[data-l]');
       if (l) l.onclick = () => { if (left === 300000) bc.appStore.startTrial(appId); look(left); };
@@ -10933,11 +10934,11 @@ ${foot}
     };
   }
   // The author's fee for every NFT made in the app (manifest `mintFee: { cents }`). The app itself has no say: the cents are read from its
-  // manifest on the chain, the money goes to whoever signed that manifest, the rate is the site's own quote.
-  async function _sandboxNftFee(about, isTest) {
+  // manifest on the chain, the money goes to whoever owns the app now (core.js bc.appStore.owner), the rate is the site's own quote.
+  async function _sandboxNftFee(about, isTest, appId) {
     const cents = Number(about?.feeCents) || 0; if (!cents) return { cents: 0, sats: 0, to: '' };
     if (!isTest) {
-      about.author = about.author || await bc.v2data.fetchTxHex(about.mlTxid).then(h => (h ? bc.txEnvelope.provenSender(h) : null)).catch(() => null);
+      about.author = (await bc.appStore.owner({ appId, mlTxid: about.mlTxid }).catch(() => null))?.addr || null;   // asked every time: the app may be sold while it is open
       if (!about.author) throw new Error('the author of this app could not be read, try again in a minute');
       if (about.author === bc.wallet?.getAddress?.()) return { cents: 0, sats: 0, to: about.author };   // one's own app
     }
@@ -10953,12 +10954,12 @@ ${foot}
     return location.origin + (about?.dnsOk ? '/d/' + name : '/a/' + appId) + '/' + txid;
   }
   async function _sandboxNft(appId, op, data, about = {}) {
-    if (op === 'fee') return _sandboxNftFee(about).then(({ cents, sats }) => ({ cents, sats }));
+    if (op === 'fee') return _sandboxNftFee(about, false, appId).then(({ cents, sats }) => ({ cents, sats }));
     const mine = x => x && x.source === 'app:' + appId && x.meta?.action === 'nft_mint';
     if (op === 'mint') {
       if (!bc.wallet?.isConnected?.()) throw new Error('nft.mint: no wallet is connected');
-      const draft = _sandboxNftDraft(appId, data), fee = await _sandboxNftFee(about);
-      if (fee.sats) { draft.sats += fee.sats; draft.label += ` · ${fee.cents}¢ to the author of the app`; draft.meta.payTo = { address: fee.to, satoshis: fee.sats }; draft.meta.payFor = `${fee.cents}¢ to the author of the app this was made in`; }
+      const draft = _sandboxNftDraft(appId, data), fee = await _sandboxNftFee(about, false, appId);
+      if (fee.sats) { draft.sats += fee.sats; draft.label += ` · ${fee.cents}¢ to the owner of the app`; draft.meta.payTo = { address: fee.to, satoshis: fee.sats }; draft.meta.payFor = `${fee.cents}¢ to the owner of the app this was made in`; }
       if ((await bc.outbox.listPending()).filter(mine).length >= BC_NFT_MAX_WAITING) throw new Error(`nft.mint: ${BC_NFT_MAX_WAITING} pictures of this app already wait in the Outbox. Send or remove them first`);
       await bc.outbox.addDraft(draft); _updateFooter();
       return { id: draft.id };
@@ -11176,6 +11177,12 @@ ${foot}
       if (!record && !payload.label) {
         evt?.source?.postMessage?.({ type: 'BC_OUTBOX_ACK', action, queued: false, error: 'No record or label provided' },
           isSandboxed ? '*' : window.location.origin);
+        return;
+      }
+
+      // These two decide who owns an app or a name. Under a label like "Save my score" they would give away what the person has.
+      if (isSandboxed && /^\s*(ML|DN)\s*\|/i.test(String(record || ''))) {
+        evt?.source?.postMessage?.({ type: 'BC_OUTBOX_ACK', action, queued: false, error: 'An app may not write ML| or DN| records' }, '*');
         return;
       }
 

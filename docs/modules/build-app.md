@@ -8,11 +8,12 @@ Publish JavaScript apps to the blockchain, browse apps other people published, a
 - Installed third-party apps run in a locked-down sandboxed iframe with a small message bridge, not with the site's full internal API. The developer portal (`/dev/`) documents that API.
 - The frame can use the internet (fetch to servers that allow any origin). It cannot: read keys, ask for a payment, deploy or call contracts, use localStorage, IndexedDB or cookies (they throw), alert/confirm/prompt, submit a form, open windows, download files, use the microphone or the camera.
 - Apps can be boosted (`ATP2`, satoshis locked in a contract and returned) to rank higher.
-- An app with the permission `nft` may ask a fee for every NFT made in it (`mintFee: {"cents": 1}` in the manifest, field `nftFeeCents`, whole cents, 1 to 50): the site adds the payment to the author's address to the draft, the person sees it in the Outbox.
+- An app with the permission `nft` may ask a fee for every NFT made in it (`mintFee: {"cents": 1}` in the manifest, field `nftFeeCents`, whole cents, 1 to 50): the site adds the payment to the owner of the app to the draft, the person sees it in the Outbox.
 - A web name (`dnsName`) is registered after publishing, with the button on the page. Then 1bitclaw.com/d/<name> opens the app, and 1bitclaw.com/d/<name>/<txid> opens it with an NFT made in it.
-- An app may have a price (`price: {"sats": 100}` in the manifest): paid once, straight to the author, later versions included; anybody may look for 5 minutes first. The code of every app is public on the chain, so the price is a door, not a lock.
+- An app may have a price (`price: {"sats": 100}` in the manifest): paid once, straight to the owner of the app, later versions included; anybody may look for 5 minutes first. The code of every app is public on the chain, so the price is a door, not a lock.
 - The last 10 versions of an app can be installed from its page. "Report this app" goes to a person who can take the app off the list.
 - An app belongs to the address that signed its first record; only that address can update it.
+- The whole app can be sold. My apps → Sell the app makes its certificate, an ordinary NFT, once. Whoever holds that NFT owns the app: only they can publish new versions, and the price and the fee per NFT are paid to them. The sale itself is on the page of the NFT (`/nft/i/<txid>_0`): the payment and the app change hands in one transaction, the site takes nothing. The web name and the source files are not part of the sale. In the list such an app has the tag "For sale".
 
 ## Using it
 
@@ -25,7 +26,7 @@ Publish JavaScript apps to the blockchain, browse apps other people published, a
 - Write an app: `openDeployTab` (or `openPublishForm`, the same page), put the source into `code`. It must register one module: `window.BitClawV2Modules['main'] = { meta: { title, icon, version, description }, mount(root, ctx) { … }, unmount() {} }`. Name, icon, description and `permissions` are taken from `meta`. To remember something between visits use `await ctx.bitclaw.store.getJSON(key, fallback)` and `setJSON(key, value)` with `permissions: ['store']`, never localStorage; keep the state in variables and draw from them, so a failed save does not stop the app. Buttons with onclick, not form submit. The person presses Run to try it; when it fails, "Have the Copilot fix it" hands you the error: correct `code` and say in one sentence what was wrong.
 - Publish it whole: fill `name`, `icon`, `description`, `version`, `category`, `color`, `dnsName`, `author`, `contracts`, `price` (sats, empty = free), leave `mainModule` empty, run `queuePublish`. Say what code is being queued before queueing it.
 - Only the code (an agent script, a part of an app): `code`, `moduleId`, then `queueDeploy`; the txid appears on the page after sending. `mainModule` takes the txid of code that is already on the chain.
-- Not available to agents: install, uninstall, buying an app, boosts, attestations, reports.
+- Not available to agents: install, uninstall, buying an app, making the certificate of an app or selling it, boosts, attestations, reports.
 
 ## Costs and cautions
 
