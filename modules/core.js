@@ -1431,7 +1431,8 @@ if (!bc.messages) {
           } catch {}
         }
         try {
-          const per = await Promise.all(addrs.map(a => _fetchRecordsForAddress(a, 30).catch(() => [])));
+          let whole = true;
+          const per = await Promise.all(addrs.map(a => _fetchRecordsForAddress(a, 30).then(r => { if (r.incomplete) whole = false; return r; }, () => { whole = false; return []; })));
           const seen = new Set();
           const msgs = [];
           for (const r of per.flat()) {
@@ -1455,7 +1456,7 @@ if (!bc.messages) {
             });
           }
           msgs.sort((a, b) => b.ts - a.ts);
-          bc.store?.setJSON?.(_MSG_CACHE, { a: addr, t: Date.now(), v: msgs });
+          if (whole) bc.store?.setJSON?.(_MSG_CACHE, { a: addr, t: Date.now(), v: msgs }); // half an answer is not kept: it is asked again next time
           return _markUnread(msgs);
         } catch (e) { console.error('[core] bc.messages.getInbox: fetch failed, NOT the same as an empty inbox —', e?.message || e); return []; }
       },
@@ -1477,12 +1478,13 @@ if (!bc.agents) {
           const recs = await _fetchRecordsForAddress(addr, 50);
           // N-14 (flows-combined-review-2026-08-29): consumers key on `.agId`; `id` stays for older readers.
           const agents = [];
-          let unread = 0;
+          let unread = recs.incomplete || 0;
           for (const r of recs.filter(x => x.type === 'AG2' || x.type === 'AG')) {
             try {
               // Anybody can send 1 sat with an AG record to my address and so appear in its history: an agent is mine only
               // when I signed the record. A record whose coin could not be read is left out now and asked again next time.
-              const tx = await bc.v2data.fetchTx(r.txid);
+              // The bytes, not WhatsOnChain's JSON: they have more sources and are refused less often.
+              const tx = await bc.v2data.fetchTxHex(r.txid).catch(() => null) || await bc.v2data.fetchTx(r.txid);
               if ((await bc.txEnvelope.provenSender(tx)) !== addr) continue;
               const id = r.parts[1];
               // AG|agId|parentRef|name|instruction|filters|interval|mode
@@ -1525,7 +1527,7 @@ if (!bc.apps) {
               } catch { return null; }
             })
             .filter(Boolean);
-          bc.store?.setJSON?.(_APPS_CACHE, { a: addr, t: Date.now(), v: apps });
+          if (!recs.incomplete) bc.store?.setJSON?.(_APPS_CACHE, { a: addr, t: Date.now(), v: apps });
           return apps;
         } catch (e) { console.error('[core] bc.apps.listMyApps: fetch failed, NOT the same as having no apps —', e?.message || e); return []; }
       },

@@ -1829,42 +1829,79 @@
     } catch { return null; }
   }
 
-  /* ── Fetch + parse OP_RETURN records for an address from WOC ─────────── */
+  /* ── The text records in the last transactions of an address ───────────── */
+  // Every page opened with a remembered wallet asks for these: unread messages, my agents. Until 2026-12-31 each
+  // transaction was asked from WhatsOnChain as JSON, by two callers at once and three times over: ~210 refusals (429) per
+  // page, so the counts were never right; and it took the FIRST rows of a history that goes from old to new, so on a
+  // wallet with more than 30 transactions a new message was never seen. Now: the newest rows, one question per
+  // transaction, bytes that hash to the id, and what a mined transaction says is remembered for good.
+  const _RECS_KEY = 'bc_v3_addr_records_v1', _recsAsked = new Map(), _histAsked = new Map();
+  let _recsKept = null;      // txid → [block time, ...records]; [time] alone = an ordinary payment
+  function _recsLoad() {
+    if (_recsKept) return _recsKept;
+    try { _recsKept = new Map(JSON.parse(localStorage.getItem(_RECS_KEY) || '[]')); } catch { _recsKept = new Map(); }
+    return _recsKept;
+  }
+  let _recsTimer = 0;
+  function _recsSave() {
+    clearTimeout(_recsTimer); _recsTimer = setTimeout(() => {
+      const rows = []; let room = 200000;           // the newest first in, up to ~200 KB; a very long record is read again
+      for (const r of [..._recsKept].reverse()) { const n = JSON.stringify(r).length; if (n > 6000) continue; if ((room -= n) < 0) break; rows.unshift(r); }
+      try { localStorage.setItem(_RECS_KEY, JSON.stringify(rows)); } catch { try { localStorage.removeItem(_RECS_KEY); } catch {} }
+    }, 500);
+  }
+  // The bytes of a transaction as hex, but only when they hash to its id.
+  async function _checkedHex(u, txid) {
+    const d = await crypto.subtle.digest('SHA-256', await crypto.subtle.digest('SHA-256', u)), hex = b => { let s = ''; for (const x of b) s += (x < 16 ? '0' : '') + x.toString(16); return s; };
+    return hex(new Uint8Array(d).reverse()) === txid ? hex(u) : '';
+  }
+  async function _readRecs(txid) {
+    let hex = '', time = 0;
+    try {
+      const r = await fetch('https://junglebus.gorillapool.io/v1/transaction/get/' + txid, { signal: AbortSignal.timeout?.(10000) }), j = r.ok ? await r.json() : null;
+      if (j?.transaction) hex = await _checkedHex(Uint8Array.from(atob(j.transaction), c => c.charCodeAt(0)), txid);
+      if (hex && j.block_height > 0 && j.block_height < 5e7) time = Number(j.block_time) || 0;
+    } catch { hex = ''; }
+    if (!hex) {
+      const h = await bc.v2data?.fetchTxHex?.(txid).catch(() => null);
+      hex = h ? await _checkedHex(Uint8Array.from(h.match(/../g), x => parseInt(x, 16)), txid) : '';
+      if (!hex) throw new Error('unread');
+    }
+    const out = [time];
+    for (const v of _voutOfHex(hex)) {
+      const text = v.value === 0 && v.scriptPubKey.asm ? _decodeOpReturn(v.scriptPubKey.asm) : '';
+      if (text && text.includes('|')) out.push(text);
+    }
+    if (time) { _recsLoad().set(txid, out); _recsSave(); }
+    return out;
+  }
+  function _txRecs(txid) {
+    const kept = _recsLoad().get(txid); if (kept) return Promise.resolve(kept);
+    if (!_recsAsked.has(txid)) { const p = _readRecs(txid); _recsAsked.set(txid, p); p.catch(() => {}).then(() => setTimeout(() => _recsAsked.delete(txid), 20000)); }
+    return _recsAsked.get(txid);
+  }
+  // For modules that read one transaction (the Inbox page): { txid, time, records: ['BT|…'] }. Throws when it cannot be read.
+  bc.txRecords = async (txid) => { const [time, ...records] = await _txRecs(txid); return { txid, time, records }; };
+  // → records, oldest first. `incomplete` on the array says that some transactions could not be read just now.
   async function _fetchRecordsForAddress(address, limit = 30) {
-    const txs = bc.v2data
-      ? await bc.v2data.fetchHistory(address, { fresh: true })
-      : await (async () => {
-          const WOC = 'https://api.whatsonchain.com/v1/bsv/main';
-          const r = await fetch(`${WOC}/address/${address}/history`);
-          if (r.status === 404) return []; // address has no history — normal for fresh wallets
-          if (!r.ok) throw new Error('WOC ' + r.status);
-          return r.json();
-        })();
+    if (!_histAsked.has(address)) {
+      const p = bc.v2data ? bc.v2data.fetchHistory(address, { fresh: true }) : (async () => {
+        const r = await fetch(`https://api.whatsonchain.com/v1/bsv/main/address/${address}/history`);
+        if (r.status === 404) return []; // address has no history — normal for fresh wallets
+        if (!r.ok) throw new Error('WOC ' + r.status);
+        return r.json();
+      })();
+      _histAsked.set(address, p); p.catch(() => {}).then(() => setTimeout(() => _histAsked.delete(address), 3000));
+    }
+    const txs = await _histAsked.get(address);
     if (!Array.isArray(txs) || !txs.length) return [];
-    const recent = txs.slice(0, limit);
-    const records = [];
-    await Promise.all(recent.map(async ({ tx_hash }) => {
-      try {
-        const tx = bc.v2data
-          ? await bc.v2data.fetchTx(tx_hash, { fresh: true })
-          : await (async () => {
-              const WOC = 'https://api.whatsonchain.com/v1/bsv/main';
-              const tr = await fetch(`${WOC}/tx/${tx_hash}`);
-              return tr.json();
-            })();
-        if (!tx) return;
-        for (const vout of tx.vout || []) {
-          if (vout.value !== 0) continue;
-          const asm = vout.scriptPubKey && vout.scriptPubKey.asm || '';
-          if (!asm.includes('OP_RETURN')) continue;
-          const decoded = _decodeOpReturn(asm);
-          if (decoded && decoded.includes('|')) {
-            const parts = decoded.split('|');
-            records.push({ type: parts[0], parts, raw: decoded, txid: tx_hash, time: tx.time || 0 });
-          }
-        }
-      } catch {}
+    const age = t => (t.height > 0 ? t.height : Infinity), rows = [...txs].sort((a, b) => (age(a) === age(b) ? 0 : age(a) - age(b))).slice(-limit), read = new Array(rows.length);
+    let next = rows.length - 1, unread = 0;         // the newest are read first
+    await Promise.all(Array.from({ length: 6 }, async () => {
+      while (next >= 0) { const i = next--; try { read[i] = await _txRecs(rows[i].tx_hash || rows[i].txid); } catch { unread++; } }
     }));
+    const records = rows.flatMap((row, i) => (read[i] || []).slice(1).map(raw => { const parts = raw.split('|'); return { type: parts[0], parts, raw, txid: row.tx_hash || row.txid, time: read[i][0] }; }));
+    if (unread) records.incomplete = unread;
     return records;
   }
   // N-12 (flows-combined-review-2026-08-29, P1#11) — core.js's fallback

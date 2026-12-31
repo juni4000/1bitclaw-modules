@@ -27,6 +27,7 @@
   // with the sidebar showing a bare "Loading…" the whole time (indistinguishable
   // from a hang). _loadProgress now drives a live counter in the loading state.
   let _loadProgress = { done: 0, total: 0 };
+  let _unread = 0, _noHistory = false;   // what the last load could not read: said on the page, and the badge is left alone
   let _sending     = false;
   let _showSent    = false;    // toggle Inbox / Sent
   let _showWorkflow = false;   // v2 plan Фаза 5.4 — toggle Inbox / Workflow assignments
@@ -418,6 +419,20 @@
     return msgs;
   }
 
+  // Messages of one transaction, or null when it could not be read just now. bc.txRecords (shell.js, 2026-12-31) reads the
+  // bytes from services that do not refuse and remembers them; WhatsOnChain's JSON is the way for an older shell.
+  async function _messagesOfTx(txid) {
+    const _bc=bc();
+    if(_bc.txRecords) {
+      try {
+        const r=await _bc.txRecords(txid);
+        return r.records.map(raw=>_parseBTRecord(raw,{txid,time:r.time,myAddrs:_myAddresses})).filter(Boolean);
+      } catch { return null; }
+    }
+    const tx=await _bc.v2data.fetchTx(txid).catch(()=>null);
+    return tx ? _parseBTFromTx(tx,_myAddresses) : null;
+  }
+
   // ── Load messages from chain ─────────────────────────────────────────────
   async function _loadMessages() {
     _loading=true; _renderSidebar();
@@ -474,6 +489,7 @@
     // slow/stuck upstream request can no longer block the whole load.
     const toFetch = [];
     const toFetchSeen = new Set();
+    let noHistory = false;
     for(const addr of addrsToScan) {
       try {
         // BUG FIX (2026-07-22, same class as the KB module's M5 fix —
@@ -482,8 +498,12 @@
         // to the recipient until it gets mined (~10min), which combined with
         // the recipient-address bug above made a fresh message look
         // completely undiscoverable in a live end-to-end test.
-        const history=await _bc.v2data.fetchHistory(addr,{zeroConf:true}).catch(()=>[]);
-        const txids=[...new Set((history||[]).map(h=>h.tx_hash||h.txid).filter(Boolean))];
+        const history=await _bc.v2data.fetchHistory(addr,{zeroConf:true}).catch(()=>{noHistory=true;return [];});
+        // The history goes from old to new, unconfirmed (height 0) first: take the newest 50. Until 2026-12-31 this took
+        // the OLDEST 50, so an address with a longer history never got a new message.
+        const age=h=>(h.height>0?h.height:Infinity);
+        const rows=[...(history||[])].sort((a,b)=>(age(a)===age(b)?0:age(b)-age(a)));
+        const txids=[...new Set(rows.map(h=>h.tx_hash||h.txid).filter(Boolean))];
         for(const txid of txids.slice(0,50)) {
           // PERF FIX (2026-09-11): the localStorage TX cache was DEAD. It was
           // only consulted when `_seenTxids.has(txid)` — but mount() (and the
@@ -508,17 +528,17 @@
     const fetchTxSafe = (txid) => {
       // .catch attached immediately so a late rejection after we've already
       // moved past the timeout never surfaces as an unhandled rejection.
-      const p = _bc.v2data.fetchTx(txid).catch(() => null);
+      const p = _messagesOfTx(txid).catch(() => null);
       return Promise.race([p, new Promise(resolve => setTimeout(() => resolve(null), FETCH_TIMEOUT_MS))]);
     };
+    _unread = 0; _noHistory = noHistory;
     for (let i = 0; i < toFetch.length; i += CONCURRENCY) {
       const batch = toFetch.slice(i, i + CONCURRENCY);
       const results = await Promise.all(batch.map(fetchTxSafe));
       batch.forEach((txid, idx) => {
         _loadProgress.done++;
-        const tx = results[idx];
-        if(!tx) return;
-        const parsed=_parseBTFromTx(tx, _myAddresses);
+        const parsed = results[idx];
+        if(!parsed) { _unread++; return; }
         if(parsed.length) {
           _txCacheSet(txid, parsed);
           allMsgs.push(...parsed);
@@ -561,7 +581,7 @@
     // On the Sent tab `_messages` holds only outgoing mail, so its "unread"
     // count is legitimately 0 — publishing that would wrongly clear a badge
     // that is about the INBOX. Say nothing instead of saying something false.
-    if(_showSent) return;
+    if(_showSent || _unread || _noHistory) return; // half an answer is not a count either
     try {
       const unread=_messages.filter(m=>m.isIncoming&&!m.read&&!m.system).length;
       window.dispatchEvent(new CustomEvent('bc:inbox:updated',{detail:{unread}}));
@@ -598,10 +618,8 @@
         // New TX on our inbox address — fetch and parse
         const _bc2=bc(); const wif=_bc2?.wallet?.getWif?.();
         if(!wif||!msg.txid) return;
-        const tx=await _bc2.v2data.fetchTx(msg.txid).catch(()=>null);
-        if(!tx) return;
-        const parsed=_parseBTFromTx(tx, _myAddresses);
-        if(!parsed.length) return;
+        const parsed=await _messagesOfTx(msg.txid);
+        if(!parsed?.length) return;
         for(const m of parsed) {
           if(_messages.find(e=>e.msgId===m.msgId)) continue;
           if(m.body?.startsWith('ENC3|')) {
@@ -847,8 +865,9 @@
       return;
     }
     const threads=_threads();
-    if(!threads.length){el.innerHTML=`<div class="v3ib-no-threads">${_showSent?'No sent messages.':'No messages yet.'}</div>`;return;}
-    el.innerHTML=threads.map(t=>{
+    const missed=_unread||_noHistory?`<div class="v3ib-no-threads" data-role="unread-tx">${_noHistory?'The list of transactions':_unread+' transaction'+(_unread!==1?'s':'')} could not be read just now, so a message may be missing. <button class="v3ib-icon-btn" onclick="__v3ib_refresh()">↻ Try again</button></div>`:'';
+    if(!threads.length){el.innerHTML=missed||`<div class="v3ib-no-threads">${_showSent?'No sent messages.':'No messages yet.'}</div>`;return;}
+    el.innerHTML=missed+threads.map(t=>{
       const body=t.latest.bodyDecrypted||t.latest.body||'';
       const preview=body.startsWith('ENC3|')||body.startsWith('ENC:')?'🔒 Encrypted':body.slice(0,50);
       const chip=bc()?.profiles?.chipHtml?.(t.addr,{size:14});
@@ -1295,7 +1314,7 @@
   // ── Module entry ─────────────────────────────────────────────────────────
   window.BitClawV2Modules=window.BitClawV2Modules||{};
   window.BitClawV2Modules.inbox={
-    meta:{title:'Inbox',icon:'📥',color:'#3b82f6',version:'2.0.0',
+    meta:{title:'Inbox',icon:'📥',color:'#3b82f6',version:'2.0.1',
       description:'BT messaging: ECIES encryption, UMS real-time, read receipts', soul: "# Inbox Soul — v3-inbox.js\n\n**Module:** `deploy/modules/v3-inbox.js`  \n**ML manifest key:** `inbox`  \n**On-chain TXID:** `874d29820902cf213c9f…` (2026-05-30)  \n**Version:** 2.0.0 (33KB)  \n**Last updated:** 2026-05-30\n\n---\n\n## Concept\n\nBT messenger on BSV. Every message is an on-chain TX with an OP_RETURN `BT|` record.  \nUMS (bc.ws) provides real-time push — messages arrive instantly at 0-conf.  \nECIES encryption via `@bsv/sdk` DH shared secret.\n\n---\n\n## BT Record Formats\n\n```\nBT|msgId|<body>|recipientAddr|senderAddr|timestamp_unix\n\nbody = plaintext\nbody = ENC3|senderPub33hex|ivBase64|encBase64   ← ECIES-DH AES-GCM\nbody = ENC:|legacy_aes   ← backward compat (read only, deprecated)\n\nRead receipt:\nBT_READ|msgId|readerAddr|ts → senderAddr (1 sat)\n\nCross-device read sync:\nEK|pfId|inbox_read|<encrypted_msgIds> → deriveChildKey(':pf_<pfId>:inbox').address\n```\n\n---\n\n## Anchors\n\n| Anchor | Method | Purpose |\n|-------|-------|-----------|\n| `deriveChildKey(wif, ':v2_inbox').address` | Type C (WIF→sha256) | Incoming BT |\n| `deriveChildKey(wif, ':v2_outbox').address` | Type C | Outgoing (Sent tab) |\n| `deriveChildKey(wif, ':pf_<pfId>:inbox').address` | Type C | Cross-device read sync (EK) |\n| `senderAddr` (BSV P2PKH) | — | Read receipts → to sender |\n\n---\n\n## ECIES-DH Encryption\n\n```\nEncrypt (sender):\n  priv = SDK.PrivateKey.fromWif(senderWif)\n  recipPub = SDK.PublicKey.fromString(recipientEciesPub)  // from PF record\n  sharedSecret = priv.deriveSharedSecret(recipPub)        // secp256k1 ECDH\n  key = sha256(sharedSecret)                               // AES-256-GCM key\n  body = \"ENC3|\" + senderPub33hex + \"|\" + ivB64 + \"|\" + encB64\n\nDecrypt (recipient):\n  priv = SDK.PrivateKey.fromWif(recipientWif)\n  senderPub = SDK.PublicKey.fromString(senderPub33hex)    // from ENC3| body\n  sharedSecret = priv.deriveSharedSecret(senderPub)        // same secret!\n  key = sha256(sharedSecret)\n  plaintext = AES-GCM-decrypt(encB64, key, ivB64)\n```\n\n**Requirements:** the recipient must publish `eciesPub` in their PF profile.  \n**Fallback:** if eciesPub is not found → the message is sent as plaintext with a warning.  \n**WIF only:** encryption only works in WIF mode (Yours Wallet has no access to the private key).\n\n---\n\n## UMS Integration\n\n```js\n// mount():\nbc.ws.sub(['addr:' + inboxAddr, 'anchor:' + inboxAddr])\nbc.ws.onMsg(handler)    // ANCHOR_EVENT → fetch TX → parse → render\nbc.ws.onTxNotify(handler) // 0-conf push\n\n// handler:\nif(msg.type==='ANCHOR_EVENT' && msg.anchor===inboxAddr) {\n  const tx = await bc.v2data.fetchTx(msg.txid)\n  const parsed = parseBTFromTx(tx, myAddresses)\n  _messages.unshift(...parsed)\n  renderSidebar()\n  toast('📨 New message received')\n}\n\n// unmount():\nbc.ws.offMsg(handler)\nbc.ws.offTxNotify(handler)\nbc.ws.unsub(['addr:'+inboxAddr, 'anchor:'+inboxAddr])\n```\n\n**Fallback:** if bc.ws is offline → manual Refresh (↻) via WOC polling only.\n\n---\n\n## TX Cache\n\nMessages are cached in localStorage under the key `bc_v3_msg_<txid>`.  \nImmutable content — infinite TTL.  \nOn reopening the Inbox → already-loaded TXs are read from cache, not from WOC.\n\n---\n\n## Features (v2.0.0)\n\n| Feature | Status | Description |\n|------|--------|---------|\n| ECIES encryption | ✅ | DH via @bsv/sdk, key from PF eciesPub |\n| UMS real-time push | ✅ | ANCHOR_EVENT on the inbox address |\n| TX cache | ✅ | `bc_v3_msg_<txid>` localStorage |\n| New message compose | ✅ | \"✏️\" button, address field, contacts picker |\n| Encrypt toggle | ✅ | checkbox with eciesPub check |\n| Sent tab | ✅ | Scans the `:v2_outbox` anchor |\n| Read receipts | ✅ | `BT_READ|msgId|readerAddr|ts` → senderAddr |\n| Cross-device read sync | ✅ | EK|pfId|inbox_read|<enc> |\n| Contacts picker | ✅ | From `bc_v3_contacts` localStorage |\n| Toast notifications | ✅ | No alert(), only a bottom toast |\n| Optimistic send | ✅ | Message is shown before the TX confirms |\n\n---\n\n## localStorage\n\n| Key | Content |\n|------|-----------|\n| `bc_v3_inbox_read` | Set<msgId> of read messages |\n| `bc_v3_msg_<txid>` | JSON array of BT messages from the TX (cache) |\n\n---\n\n## Read Receipts\n\nWhen a thread is opened → BT_READ records are added to the Outbox (silent, max 5 per session).\n\n```\nBT_READ|msgId|readerAddr|ts\n→ output: 1 sat to senderAddr\n```\n\nThe sender can scan their own address and see who read the message and when.\n\n---\n\n## Cross-device Read State\n\nOn every `_markRead()` → an EK draft is created in the Outbox (silent):\n\n```\nEK|pfId|inbox_read|<encrypted_json>\nencrypted = bc.crypto.encrypt({read: msgIds[]}, wif, 'inbox_read')\n→ anchor: deriveChildKey(wif, ':pf_<pfId>:inbox').address\n```\n\nOn another device: `bc.mindmap.refreshFromChain()` similarly scans → loads EK → decrypts → merges the read state.  \n*(Full implementation of loading the EK inbox_read on another device — TODO in bc.settings.loadFromChain)*\n\n---\n\n## Roadmap (TODO)\n\n| Feature | Priority |\n|------|----------|\n| Load cross-device read state on mount | Medium |\n| Group messages (one BT → multiple recv) | Low |\n| File attachments (encrypted chain chunks) | Low |\n| Message search | Low |\n| Profile name → next to the address in threads | Medium |\n\n---\n\n## Deploy\n\n```bash\n# Included in broadcast-patch-v3-shell.mjs (need to add inbox to PATCH_MODULES)\n# Or separately:\n# node deploy-single-module.mjs v3-inbox\n```\n\n---\n\n## 2026-09-11 — messaging fixes\n\n| Was | Now |\n|-----|-----|\n| BT fields read by fixed FORWARD index — every ENC3 body (`ENC3\\|pub\\|iv\\|enc`) parsed as body='ENC3', recipient=<pubkey>, sender=<IV>: never decrypted, always rendered as outgoing, one ghost thread per message | fields counted from the END, body = everything in between — the same rule `core.js:879` always used |\n| localStorage TX cache never read (gated on `_seenTxids`, which `mount()` clears) | cache asked FIRST — the Inbox opens from disk |\n| eciesPub lookup = a full #PROFILES scan per KEYSTROKE | cached (`bc_v3_ecies_<addr>`), deduped, debounced 350ms, batched 8-wide |\n| 🔒 off by default; missing key → toast AFTER queueing; no WIF → silently sent plaintext with the box ticked | 🔒 on by default when the recipient published a key; missing key → confirm BEFORE queueing; no WIF → box disabled and the send refused |\n| '#v3ib-encrypt-toggle' only — the New Message panel's own box was ignored, so `sendNew` never encrypted | either box is read (this is the path MCP drives: composeNew → setEncrypt → sendNew) |\n| read receipts capped per SESSION; EK read-sync queued on every thread open | receipts deduped in `bc_v3_inbox_receipts` forever; EK sync throttled to 10 min / real changes |\n| shell badge always 0 (`getInbox()` returned no `unread`, scanned only the unpublished `:v2_inbox`, counted once at boot) | `unread` joined from `bc_v3_inbox_read`, both addresses scanned, live via `bc:inbox:updated` |\n| every message needed a second trip to the Outbox | 🐢/⚡ button toggles `auto_message_only` for this module |\n| ENC3 sender taken at face value | sender pubkey hashed and compared to the claimed address → '⚠ unverified sender' |\n\nRegression tests: `local-test/inbox-bt-parse-test.mjs`, `local-test/inbox-compose-dom-test.mjs`.\n\n*Last updated: 2026-09-11*\n"},
 
     mount(container,ctx){
