@@ -170,7 +170,7 @@ Permissions. Without the permission in the manifest, store, nft, pay and saveFil
 
     "permissions": ["nft"]
       nft.mint({ name, contentType, dataB64 })   // → { id }
-      // One picture, one 1Sat NFT: image/png, jpeg, gif or webp, up to 95 KB, 5 waiting at most.
+      // One picture, one 1Sat NFT: image/png, jpeg, gif or webp, up to 300 KB, 5 waiting at most.
       // The person sees the picture in the Outbox. It always comes to their own wallet: there is
       // no field for an owner or a payment. The site adds your fee (mintFee, section 3).
       nft.status(id)                             // → { status, txid, link } or null if removed

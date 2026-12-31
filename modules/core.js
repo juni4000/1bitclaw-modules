@@ -5615,7 +5615,7 @@ if (!bc.bsv) {
       const base = 10 + 150 * nIn + 40 * outs.length + outs.reduce((s, o) => s + o.scriptHex.length / 2, 0);
       return Math.ceil((base + 150) * 0.1) + 400;
     }
-    const _INSCRIPTION_MAX_BYTES = 95 * 1024; // same hard cap as the Contracts mint form
+    const _INSCRIPTION_MAX_BYTES = 300 * 1024; // same as BC_NFT_MAX_BYTES in shell.js; the Contracts form keeps its own 95 KB
     async function _buildInscriptionTx(wif, spec) {
       spec = spec || {};
       const SDK = bc.util && bc.util.sdk;
@@ -5625,7 +5625,7 @@ if (!bc.bsv) {
       const address = pk.toAddress().toString();
       const contentHex = String(spec.contentHex || '').toLowerCase();
       if (!contentHex || !/^([0-9a-f]{2})+$/.test(contentHex)) throw new Error('Inscription content must be non-empty hex');
-      if (contentHex.length / 2 > _INSCRIPTION_MAX_BYTES) throw new Error(`Inscription is ${(contentHex.length / 2048).toFixed(1)} KB — the cap is 95 KB`);
+      if (contentHex.length / 2 > _INSCRIPTION_MAX_BYTES) throw new Error(`Inscription is ${(contentHex.length / 2048).toFixed(1)} KB — the cap is ${_INSCRIPTION_MAX_BYTES / 1024} KB`);
       const isAddr = (a) => /^[13][a-km-zA-HJ-NP-Z1-9]{25,34}$/.test(a || '');
       const owner = spec.toAddress || address;
       if (!isAddr(owner)) throw new Error('Inscription owner address is invalid');

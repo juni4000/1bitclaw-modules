@@ -3797,9 +3797,12 @@
 
   // ── an app in the whole window, on the home screen, and as a file ──
   // The line with the author's warning stays above the frame: an app must not be able to pass for the site.
-  function _appWindow(on) {
-    const a = document.querySelector('#v3-main .v3-app'); if (!a) return; a.classList.toggle('v3-app-full', !!on); const b = a.querySelector('[data-full]'); if (b) { b.textContent = on ? '✕' : '⛶'; b.title = on ? 'Back to the site' : 'The whole window'; b.setAttribute('aria-label', b.title); }
+  // From the button it is the real full screen where the browser has one for pages (not on an iPhone). The page itself goes full screen, not the app: the line stays, and the site's own questions stay visible. An app gets no right to do it.
+  function _appWindow(on, real) {
+    const a = document.querySelector('#v3-main .v3-app'); if (!a) return; a.classList.toggle('v3-app-full', !!on); const b = a.querySelector('[data-full]'); if (b) { b.textContent = on ? '✕' : '⛶'; b.title = on ? 'Back to the site' : 'Full screen'; b.setAttribute('aria-label', b.title); }
+    if (real && on) document.documentElement.requestFullscreen?.({ navigationUI: 'hide' })?.catch?.(() => {}); if (!on && document.fullscreenElement) document.exitFullscreen?.()?.catch?.(() => {});
   }
+  document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement && document.querySelector('.v3-app-full')) _appWindow(false); });   // Esc
   // Add to Home Screen opens this very app: its own web manifest (functions/a/[[path]].js) and its own icon, for as long as the app is on the screen.
   function _homeScreen(app) {
     const h = document.head, link = h.querySelector('link[rel="manifest"]'), meta = h.querySelector('meta[name="theme-color"]'); h.querySelectorAll('[data-app-home]').forEach(x => x.remove()); if (link) link.href = app ? `/a/${encodeURIComponent(app.appId)}/app.webmanifest` : '/manifest.json'; if (meta) meta.content = app?.color || '#f7931a'; if (!app) return;
@@ -3810,7 +3813,7 @@
   function _appButtons(appId, code, perms, about, price) {
     const bar = document.getElementById('v3-app-security-banner'); if (!bar) return; const app = { appId, name: about.name || appId, icon: about.icon, color: about.color }, b = (t, title, f) => { const e = document.createElement('button'); e.type = 'button'; e.textContent = t; e.title = title; e.setAttribute('aria-label', title); e.style.cssText = 'flex-shrink:0;background:transparent;color:inherit;border:1px solid #16c78466;border-radius:6px;min-width:32px;padding:6px 9px;font-size:12px;cursor:pointer'; e.onclick = f; bar.appendChild(e); return e; };
     if (perms.has('save')) b('Keep it', 'Keep this app on your computer or phone', () => _keepApp(app, code, price, about).catch(e => _showCapabilityBanner(e?.message || String(e), 'warn')));
-    b('⛶', 'The whole window', () => _appWindow(!document.querySelector('.v3-app-full'))).setAttribute('data-full', ''); _homeScreen(app);
+    b('⛶', 'Full screen', () => _appWindow(!document.querySelector('.v3-app-full'), true)).setAttribute('data-full', ''); _homeScreen(app);
     if (new URLSearchParams(location.search).get('w') === '1') _appWindow(true);
   }
   // Both the button in that line and saveFile({ self: true }) end here: the shell's own question, then a file on a computer or the way to the home screen on a phone.
@@ -3859,7 +3862,7 @@
     if (!main) return;
 
     const seq = ++_mountSeq;
-    if (document.head.querySelector('[data-app-home]')) _homeScreen(null);
+    if (document.head.querySelector('[data-app-home]')) { _homeScreen(null); if (document.fullscreenElement) document.exitFullscreen?.()?.catch?.(() => {}); }
     // Leaving a link-only screen (/pay, /claim) for a page the shell draws itself, such as the wallet: the menu comes back.
     if (page !== 'pay' && page !== 'claim') document.getElementById('v3')?.classList.remove('v3-guest');
     // Keep the chat drawer scoped to the section we're navigating into.
@@ -11025,7 +11028,7 @@ ${foot}
   // price or a record. The only payment is the fee the author wrote into the manifest, see _sandboxNftFee. The person sees the picture in the Outbox and sends it, or not. The record names the app in its own field, not as a
   // collection: a collection would belong to whoever minted first.
   const BC_NFT_TYPES = { 'image/png': '89504e470d0a1a0a', 'image/jpeg': 'ffd8ff', 'image/gif': '47494638', 'image/webp': '52494646' };
-  const BC_NFT_MAX_BYTES = 95 * 1024, BC_NFT_MAX_WAITING = 5;
+  const BC_NFT_MAX_BYTES = 300 * 1024, BC_NFT_MAX_HEX = 1600000 /* all pictures waiting together, as text: Safari keeps about 2.6 million characters for the whole site */, BC_NFT_MAX_WAITING = 5;
   function _sandboxNftDraft(appId, p) {
     const type = String(p?.contentType || ''), magic = Object.hasOwn(BC_NFT_TYPES, type) ? BC_NFT_TYPES[type] : '';
     if (!magic) throw new Error('nft.mint: contentType must be one of ' + Object.keys(BC_NFT_TYPES).join(', '));
@@ -11068,7 +11071,8 @@ ${foot}
       if (!bc.wallet?.isConnected?.()) throw new Error('nft.mint: no wallet is connected');
       const draft = _sandboxNftDraft(appId, data), fee = await _sandboxNftFee(about, false, appId);
       if (fee.sats) { draft.sats += fee.sats; draft.label += ` · ${fee.cents}¢ to the owner of the app`; draft.meta.payTo = { address: fee.to, satoshis: fee.sats }; draft.meta.payFor = `${fee.cents}¢ to the owner of the app this was made in`; }
-      if ((await bc.outbox.listPending()).filter(mine).length >= BC_NFT_MAX_WAITING) throw new Error(`nft.mint: ${BC_NFT_MAX_WAITING} pictures of this app already wait in the Outbox. Send or remove them first`);
+      const waiting = await bc.outbox.listPending(); if (waiting.reduce((n, x) => n + (x.meta?.contentHex?.length || 0), draft.meta.contentHex.length) > BC_NFT_MAX_HEX) throw new Error('nft.mint: the pictures waiting in the Outbox take too much room. Send or remove them first');
+      if (waiting.filter(mine).length >= BC_NFT_MAX_WAITING) throw new Error(`nft.mint: ${BC_NFT_MAX_WAITING} pictures of this app already wait in the Outbox. Send or remove them first`);
       await bc.outbox.addDraft(draft); _updateFooter();
       return { id: draft.id };
     }
