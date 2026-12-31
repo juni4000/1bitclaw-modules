@@ -4146,9 +4146,10 @@
   }
 
   // Effective access list = snapshot's embedded accessList ∪ live chain-scanned EK_GRANT facts. (archive §159)
-  function _effectiveAccessList(brd) {
+  // when = block time of an edit: the list as it was at that moment, so work done with access stays after the access ends.
+  function _effectiveAccessList(brd, when) {
     if (!brd) return [];
-    const seen = _loadCachedGrants(brd.id), chain = seen?.grants || [], gone = new Set(seen?.revoked || []);
+    const seen = _loadCachedGrants(brd.id), { grants: chain, revoked } = when && seen?.facts ? _accessFrom(seen.facts.filter(f => f.ts <= when)) : { grants: seen?.grants || [], revoked: seen?.revoked }, gone = new Set(revoked || []);
     if (!chain.length && !gone.size) return brd.accessList || [];
     const byKey = new Map();
     for (const g of (brd.accessList || [])) { const k = g.addr + '::' + (g.scope || `mindmap:${brd.id}`); if (!gone.has(k)) byKey.set(k, g); }   // a published list may be older than the revoke
@@ -4156,14 +4157,14 @@
     return Array.from(byKey.values());
   }
 
-  // Check if current user has WRITE access to nodeId
-  function _canWrite(brd, nodeId, who) {
+  // Check if current user has WRITE access to nodeId; with `when`, whether `who` had it then
+  function _canWrite(brd, nodeId, who, when) {
     const addr = who || _myAddr();
     if (!brd) return false;
     if (brd.ownerAddr === addr && addr) return true;
     if (!brd.ownerAddr) return !who || who === _myAddr();   // a board made without a wallet is this browser's own: nobody else's edit goes in
-    const now = Math.floor(Date.now()/1000);
-    for (const g of _effectiveAccessList(brd)) {
+    const now = when || Math.floor(Date.now()/1000);
+    for (const g of _effectiveAccessList(brd, when)) {
       if (g.addr !== addr) continue;
       if (g.expiresAt && g.expiresAt < now) continue;
       if (g.mode !== 'write') continue;
@@ -4303,7 +4304,7 @@
           const f = text.split('|'), [, , nodeId, editorAddr, changeType, tsStr] = f;
           if (!nodeId || !editorAddr) continue;
           const brdE = S.boards.find(b => b.id === boardId);
-          if (!who || !brdE || !_canWrite(brdE, _editScope(brdE, nodeId, f[6]), who)) continue;
+          if (!who || !brdE || !_canWrite(brdE, _editScope(brdE, nodeId, f[6]), who, time)) continue;   // the block's time, never the record's own clock: that one can be set back
           if (!_editHistory[boardId]) _editHistory[boardId] = {};
           const list = _editHistory[boardId][nodeId] || (_editHistory[boardId][nodeId] = []);
           const ts = parseInt(tsStr) || time || 0;
@@ -4410,6 +4411,13 @@
     return null;
   }
 
+  // Block time on both sides: a revoke queued while its grant was still unmined carries an earlier clock than that grant. In one block the revoke wins.
+  function _accessFrom(facts) {
+    const last = new Map();
+    for (const f of [...facts].sort((a, b) => a.ts - b.ts || !!a.revoke - !!b.revoke)) last.set(f.addr + '::' + f.scope, f);
+    return { grants: [...last.values()].filter(f => !f.revoke), revoked: [...last].filter(([, f]) => f.revoke).map(([k]) => k) };
+  }
+
   async function _scanBoardGrants(boardId, ownerAddr) {
     if (!boardId || !ownerAddr) return (_chainGrants[boardId] || {}).grants || [];
     const anchor = _grantAnchor(boardId);
@@ -4429,14 +4437,10 @@
         const at = { txid: r.txid, addr, scope, ts: r.time || Math.floor(Date.now() / 1000), mined: !!r.time };
         facts.set(r.txid, kind === 'EK_REVOKE' ? { ...at, revoke: true } : { ...at, mode: mode || 'read', expiresAt: parseInt(exp) || 0, grantTxid: r.txid });
       });
-      // Block time on both sides: a revoke queued while its grant was still unmined carries an earlier clock than that grant. In one block the revoke wins.
-      const last = new Map();
-      for (const f of [...facts.values()].sort((a, b) => a.ts - b.ts || !!a.revoke - !!b.revoke)) last.set(f.addr + '::' + f.scope, f);
-      const resolved = [...last.values()].filter(f => !f.revoke);
-      const entry = { owner: ownerAddr, facts: [...facts.values()], grants: resolved, revoked: [...last].filter(([, f]) => f.revoke).map(([k]) => k), scannedAt: Date.now(), complete };
+      const entry = { owner: ownerAddr, facts: [...facts.values()], ..._accessFrom([...facts.values()]), scannedAt: Date.now(), complete };
       _chainGrants[boardId] = entry;
       try { localStorage.setItem(_GRANTS_KEY(boardId), JSON.stringify(entry)); } catch {}
-      return resolved;
+      return entry.grants;
     } catch { return (_chainGrants[boardId] || {}).grants || []; }
   }
 
