@@ -206,7 +206,7 @@ Optional:
 
 The site takes nothing from either.
 
-Who owns an app: the address that signed the first record of its appId. Records for the same appId signed by anybody else are dropped. To ship an update, publish again from the same wallet (My apps, Update). People get "Update available" and decide themselves; the last 10 versions can be installed from the app's page.
+Who owns an app: the address that signed the first record of its appId. Records for the same appId signed by anybody else are dropped. So you can sell the use of your app (price), but there is no way yet to hand the app itself over to another address; its name can be sold on the DNS page. Keep the key of that wallet: without it there are no updates. To ship an update, publish again from the same wallet (My apps, Update). People get "Update available" and decide themselves; the last 10 versions can be installed from the app's page.
 
 ## 4. Where people find it
 
