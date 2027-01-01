@@ -302,7 +302,7 @@
     open(id) { _go(id ? [String(id)] : []); },
     list() { _go([]); },
     early() { _go(['early']); },
-    // Ready solutions for the home screen (shell.js _fillHomeSolutions).
+    // Ready solutions: for the templates window of Flows (mindmap.js) and the test of the home screen's cards.
     async ready() {
       await _loadEnv();
       return _list().filter(s => s.status === 'ready').map(s => ({ id: s.id, icon: s.icon, title: s.title, oneLiner: s.oneLiner, tpl: s.templates[0] }));

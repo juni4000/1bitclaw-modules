@@ -2508,6 +2508,7 @@
     if (!/^[\p{L}\p{N}._-]{1,64}$/u.test(cleanName)) { if (main) main.innerHTML = '<div class="v3-fallback"><h2>This is not a name</h2><p style="color:var(--c-text2);font-size:13px">Check the link.</p></div>'; return; }
     // /d/<name>/<more>: what follows the name goes to the app it leads to, e.g. the song a Millibar link plays.
     const rest = location.pathname.startsWith('/d/') ? Router._segments().slice(2) : [];
+    const from = location.pathname, seq = ++_mountSeq, left = () => seq !== _mountSeq || location.pathname !== from;
     if (main) main.innerHTML = `<div class="v3-loading"><div class="v3-spin"></div><div style="margin-top:8px;font-size:12px;color:var(--c-text3)">Resolving <strong>${cleanName}</strong>…</div></div>`;
 
     try {
@@ -2529,9 +2530,11 @@
 
       // Path B: the records at the name's own address, by the rules of names (bc.dns, max 15s). No answer is not "not registered".
       if (!state) {
+        try { await window.__bcLoadSdk?.(); } catch {}   // the home screen opens names without it
         state = await Promise.race([bc.dns.resolve(cleanName, { chainOnly: true, force: true }), new Promise(r => setTimeout(r, 15000, null))]).catch(() => null);
         if (!state || state.status === 'UNKNOWN') throw new Error('no answer from the blockchain just now, try again in a minute');
       }
+      if (left()) return;
 
       if (!state?.targetRef) {
         if (main) main.innerHTML = `<div style="padding:40px;text-align:center;color:var(--c-text3)">
@@ -2548,6 +2551,7 @@
         const list = Object.values((await bc.data?.fetch?.('apps').catch(() => null))?.apps || {}), ref = String(state.targetRef).toLowerCase();
         const a = list.find(x => x.txid === ref || x.versions?.some?.(v => v.txid === ref)); if (a) state = { ...state, targetType: 'app', targetRef: a.appId };
       }
+      if (left()) return;
       // An app keeps the short address it was opened by: that is the one people copy and send on.
       const navigated = bc.dns.navigate(state, { params: rest, navigate: (page, params) => Router.navigate(page, !page.startsWith('app-'), params || []) });
       // targetType==='url' opens the target in a NEW tab (bc.dns.navigate's window.open
@@ -2567,6 +2571,7 @@
       }
       if (!navigated) Router.navigate('dns', false, [cleanName]);
     } catch (e) {
+      if (left()) return;
       console.error('[dns-link]', e);
       if (main) main.innerHTML = `<div style="padding:40px;text-align:center;color:var(--c-text3)">
         <div style="font-size:32px;margin-bottom:12px">⚠️</div>
@@ -2633,6 +2638,7 @@
     if (!bc.data?.fetch) return;
     try {
       const snap = await bc.data.fetch('apps').catch(() => null);
+      _paintHomePrices(snap?.apps);
       const top = Array.isArray(snap?.top20) ? snap.top20 : (Array.isArray(snap?.top7) ? snap.top7 : null);
       if (!top) return;
       _top20Cache = top;
@@ -2758,7 +2764,7 @@
       if (!main || !main.querySelector('.v3-home')) return;
       const top = main.scrollTop;
       main.innerHTML = _homeHTML();
-      _fillHomeSolutions();
+      _fillHome();
       main.scrollTop = top;
       _paintUsd(State.get('balance'));
     } catch {}
@@ -3456,6 +3462,8 @@
     // solutions not yet proven) move to the Lab group. All routes stay; only what
     // is shown first changes. Flows came back from Lab on 2026-12-24 (owner's
     // decision): one row named "Flows", with My Flows opened from inside it.
+    // NFT came first on 2027-01-02 (owner's decision), together with the showcase on the home screen.
+    { page:'nft',        icon:'🖼', label:'NFT', section:'Workspace' },
     ...(_flag('solutionsUI') ? [{ page:'solutions', icon:'✦', label:'Solutions', section:'Workspace' }] : []),
     { page:'contracts',  icon:'⛓', label:'Smart Contracts', section:_flag('solutionsUI') ? 'Lab' : 'Workspace' },
     // flows-product-repositioning-plan-2026-08-20 §B1 — 'flows' is now the
@@ -3515,7 +3523,6 @@
     { page:'invoice',    icon:'🧾', label:'Invoices',        section:'Business' },
     { page:'datamarket', icon:'🛍', label:'Data Market',     section:'Business' },
     { page:'rental',     icon:'🚜', label:'Rental',          section:'Business' },
-    { page:'nft',        icon:'🖼', label:'NFT collections', section:'Market' },
     { page:'ledger',     icon:'📒', label:'Journal',         section:'Business' },
     { page:'payroll',    icon:'💼', label:'Pay out',         section:'Business' },
     { page:'protocol',   icon:'⚙️', label:'Protocol',        section:'Protocol', proOnly:true },
@@ -4316,10 +4323,6 @@
     #v3 .pro-only{display:none}
     #v3.pro .pro-only{display:flex}
     /* Home */
-    #v3 .v3-home{padding:16px 18px;overflow-y:auto}
-    /* Cap content width on wide monitors — 1fr tiles at 2K+ stretched to ~300px
-       of mostly empty space (and rows overflowed the viewport). */
-    #v3 .v3-home-inner{max-width:1080px;margin:0 auto}
     #v3 .v3-section-title{font-size:12px;font-weight:600;color:var(--c-text2);margin-bottom:10px;text-transform:uppercase;letter-spacing:.04em}
     /* legacy card styles kept for compat */
     #v3 .v3-actions{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:20px}
@@ -4337,10 +4340,7 @@
     #v3 .v3-wval.ok{color:var(--c-green)}
     #v3 .v3-wval.warn{color:var(--c-accent)}
     #v3 .v3-wsub{font-size:10px;color:var(--c-text3);margin-top:2px}
-    /* Home redesign */
-    #v3 .v3-home-pill{font-size:11px;padding:3px 9px;border-radius:20px;background:var(--c-bg3);border:1px solid var(--c-border2);color:var(--c-text2);cursor:pointer;white-space:nowrap;transition:border-color .1s,color .1s;font-family:inherit}
-    #v3 .v3-home-pill:hover{border-color:var(--c-accent);color:var(--c-accent)}
-    #v3 .v3-home-pill.v3-hp-alert{border-color:rgba(247,147,26,.5);color:var(--c-accent);background:rgba(247,147,26,.08)}
+    /* Home: the catalogue */
     #v3 .v3-home-group{margin-bottom:18px}
     #v3 .v3-home-ghdr{font-size:11px;font-weight:700;color:var(--c-text2);text-transform:uppercase;letter-spacing:.06em;margin-bottom:8px}
     #v3 .v3-home-tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(104px,1fr));gap:7px}
@@ -4358,20 +4358,10 @@
       #v3 .v3-tile-nm{font-size:11px}
     }
     @media(min-width:700px){
-      #v3 .v3-home{padding:22px 26px}
       #v3 .v3-home-tiles{grid-template-columns:repeat(auto-fill,minmax(118px,1fr));gap:8px}
       #v3 .v3-tile{padding:14px 6px 12px;min-height:82px}
       #v3 .v3-tile-em{font-size:24px}
     }
-    /* Workspace flagship cards — sidebar pins this section (.v3-sb-pin); home
-       mirrors that emphasis with descriptive cards instead of anonymous tiles. */
-    #v3 .v3-home-ws{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px}
-    #v3 .v3-wscard{background:var(--c-bg2);border:1px solid var(--c-border);border-radius:12px;padding:16px;cursor:pointer;display:flex;flex-direction:column;gap:6px;text-align:left;color:inherit;font-family:inherit;transition:border-color .15s,background .15s}
-    #v3 .v3-wscard:hover{border-color:var(--c-accent);background:rgba(255,255,255,.03)}
-    #v3 .v3-wscard .we{font-size:22px;line-height:1;width:42px;height:42px;display:flex;align-items:center;justify-content:center;background:rgba(247,147,26,.1);border:1px solid rgba(247,147,26,.28);border-radius:12px;color:var(--c-accent)}
-    #v3 .v3-wscard .we .v3-ic{width:22px;height:22px}
-    #v3 .v3-wscard .wn{font-weight:700;font-size:14px}
-    #v3 .v3-wscard .wd{font-size:12px;color:var(--c-text2);line-height:1.45}
     /* Recent activity (bc.txHistory slice) */
     #v3 .v3-home-act{background:var(--c-bg2);border:1px solid var(--c-border);border-radius:12px;padding:2px 14px}
     #v3 .v3-act-row{display:flex;align-items:center;gap:8px;padding:8px 0;border-bottom:1px solid var(--c-border);font-size:12px}
@@ -4573,8 +4563,8 @@
     #v3 .v3-hbtn{width:34px;height:32px;padding:0;display:inline-flex;align-items:center;justify-content:center;background:transparent;border:1px solid var(--c-border2);border-radius:8px;color:var(--c-text2);cursor:pointer;font-family:inherit;transition:color .12s,border-color .12s}
     #v3 .v3-hbtn:hover{color:var(--c-text);border-color:var(--c-accent)}
     #v3 .v3-hbtn[aria-expanded="true"]{color:var(--c-accent);border-color:var(--c-accent)}
-    #v3 .v3-hdr-connect{height:32px;padding:0 14px;display:inline-flex;align-items:center;gap:7px;background:var(--c-accent);color:#000;border:none;border-radius:8px;font-size:13px;font-weight:700;font-family:inherit;cursor:pointer;white-space:nowrap;transition:background .12s}
-    #v3 .v3-hdr-connect:hover{background:var(--c-accent2)}
+    #v3 .v3-hdr-connect{height:32px;padding:0 14px;display:inline-flex;align-items:center;gap:7px;background:transparent;color:var(--c-accent);border:1px solid var(--c-accent);border-radius:8px;font-size:13px;font-weight:700;font-family:inherit;cursor:pointer;white-space:nowrap;transition:background .12s,color .12s}
+    #v3 .v3-hdr-connect:hover{background:var(--c-accent);color:#000}
     #v3 .v3-hdr-connect .v3-ic{width:16px;height:16px}
     #v3 .v3-acct,#v3 .v3-more{position:relative;display:flex}
     #v3 .v3-acct-chip{height:32px;padding:0 9px 0 11px;display:inline-flex;align-items:center;gap:8px;background:var(--c-bg3);border:1px solid var(--c-border2);border-radius:8px;color:var(--c-text);font-size:12px;font-family:inherit;cursor:pointer;max-width:280px;transition:border-color .12s}
@@ -4604,63 +4594,207 @@
     #v3 .v3-switch::after{content:'';position:absolute;top:2px;left:2px;width:12px;height:12px;border-radius:50%;background:#fff;transition:transform .12s}
     #v3 .v3-biz-btn.on .v3-switch{background:var(--c-accent)}
     #v3 .v3-biz-btn.on .v3-switch::after{transform:translateX(12px)}
-    /* Home: a dashboard, not a second copy of the sidebar. */
-    #v3 .v3-hero{padding:28px 26px;border:1px solid var(--c-border);border-radius:16px;background:linear-gradient(135deg,rgba(247,147,26,.11),rgba(247,147,26,0) 58%),var(--c-bg2);margin-bottom:22px}
-    #v3 .v3-hero-k{font-size:11px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--c-accent);margin-bottom:8px}
-    #v3 .v3-hero-h{font-size:27px;line-height:1.2;font-weight:800;letter-spacing:-.01em;margin:0 0 10px;max-width:660px}
-    #v3 .v3-hero-p{font-size:14px;line-height:1.55;color:var(--c-text2);margin:0 0 18px;max-width:610px}
-    #v3 .v3-hero-cta{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:22px}
-    #v3 .v3-hero-gh{display:inline-flex;align-items:center;gap:8px;min-height:40px;padding:0 8px;font-size:14px;font-weight:600;color:var(--c-text2);text-decoration:none}
-    #v3 .v3-hero-gh:hover{color:var(--c-text);text-decoration:underline;text-underline-offset:3px}
-    #v3 .v3-hero-gh svg{width:18px;height:18px;flex:0 0 auto}
     #v3 .v3-btn-pri{display:inline-flex;align-items:center;gap:8px;background:var(--c-accent);color:#000;border:none;border-radius:10px;padding:11px 20px;font-size:14px;font-weight:700;font-family:inherit;cursor:pointer;transition:background .12s}
     #v3 .v3-btn-pri:hover{background:var(--c-accent2)}
-    #v3 .v3-btn-sec{display:inline-flex;align-items:center;gap:8px;background:transparent;color:var(--c-text);border:1px solid var(--c-border2);border-radius:10px;padding:10px 18px;font-size:14px;font-weight:600;font-family:inherit;cursor:pointer;transition:border-color .12s}
-    #v3 .v3-btn-sec:hover{border-color:var(--c-accent)}
-    #v3 .v3-btn-sec .v3-ic{width:15px;height:15px}
-    #v3 .v3-steps{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;margin:0;padding:18px 0 0;list-style:none;border-top:1px solid var(--c-border)}
-    #v3 .v3-step{display:flex;gap:10px;align-items:flex-start;font-size:12px;line-height:1.45;color:var(--c-text2)}
-    #v3 .v3-step b{display:block;color:var(--c-text);font-size:13px;margin-bottom:1px}
-    #v3 .v3-step .n{flex-shrink:0;width:22px;height:22px;border-radius:50%;border:1px solid rgba(247,147,26,.5);color:var(--c-accent);font-size:11px;font-weight:700;display:flex;align-items:center;justify-content:center}
-    #v3 .v3-dash{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:10px;margin-bottom:22px}
-    #v3 .v3-dcard{background:var(--c-bg2);border:1px solid var(--c-border);border-radius:14px;padding:16px 18px;min-width:0}
-    #v3 .v3-dlabel{font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:.06em;color:var(--c-text3)}
-    #v3 .v3-dbal{font-size:26px;font-weight:800;letter-spacing:-.01em;margin-top:4px;font-variant-numeric:tabular-nums;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-    #v3 .v3-dusd{font-size:12px;color:var(--c-text2);min-height:17px}
-    #v3 .v3-dact{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
-    #v3 .v3-dbtn{display:inline-flex;align-items:center;gap:6px;background:var(--c-bg3);border:1px solid var(--c-border2);border-radius:8px;color:var(--c-text);font-size:12px;font-weight:600;font-family:inherit;padding:7px 12px;cursor:pointer;transition:border-color .12s}
+    /* Home: what a person can own here comes first (hs-*), then everything else. The green, blue and orange blocks carry colours of their own.
+       --hx is the side margin of every block, so that their texts stand on one line on any width. */
+    #v3 .v3-home{--hx:max(40px,calc((100vw - var(--sw) - 1360px)/2));--hy:64px;line-height:1.5}
+    #v3 .v3-home *{box-sizing:border-box}
+    #v3 .v3-home h1,#v3 .v3-home h2,#v3 .v3-home p{margin:0}
+    #v3 .v3-home a{color:inherit;text-decoration:none}
+    #v3 .v3-home a:focus-visible,#v3 .v3-home button:focus-visible,#v3 .v3-home summary:focus-visible{outline:3px solid #fff;outline-offset:2px}
+    #v3 .hs-pic{display:block;width:100%;height:100%;object-fit:cover;background:#10161f}
+    #v3 .hs-sec{padding:var(--hy) var(--hx) 0}
+    #v3 .hs-top{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:12px 24px;margin-bottom:22px}
+    #v3 .hs-top>div{flex:1 1 320px}
+    #v3 .hs-top h1,#v3 .hs-top h2{font-size:30px;line-height:1.12;font-weight:800;letter-spacing:-.015em}
+    #v3 .hs-top p{margin-top:8px;max-width:620px;font-size:16px;color:#9aa4ae;text-wrap:pretty}
+    #v3 .v3-home a.hs-more{display:inline-flex;align-items:center;gap:6px;min-height:44px;font-size:15px;font-weight:600;color:var(--c-accent)}
+    #v3 .hs-more:hover{text-decoration:underline;text-underline-offset:4px}
+    #v3 .hs-more .v3-ic{width:16px;height:16px}
+    #v3 .hs-btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:48px;padding:0 22px;border:1px solid transparent;border-radius:10px;font-size:16px;font-weight:700;cursor:pointer;font-family:inherit;transition:filter .12s,background .12s}
+    #v3 .hs-btn:hover{filter:brightness(1.1)}
+    #v3 .v3-home .hs-btn.pri{background:var(--c-accent);color:#000}
+    #v3 .v3-home .hs-btn.ink{background:#17110a;color:#fff}
+    #v3 .v3-home .hs-btn.line{background:transparent;border-color:var(--c-accent);color:var(--c-accent)}
+    /* the film */
+    #v3 .hs-film{display:grid;grid-template-columns:minmax(0,11fr) minmax(0,19fr);background:#14331f;color:#fff}
+    #v3 .hs-film-t{display:flex;flex-direction:column;justify-content:center;padding:40px 36px 40px var(--hx)}
+    #v3 .hs-film h1,#v3 .hs-film h2{font-size:56px;line-height:1.02;font-weight:800;letter-spacing:-.03em}
+    #v3 .hs-film p{font-size:17px;color:#cfe0d2;text-wrap:pretty}
+    #v3 .hs-film h1+p,#v3 .hs-film h2+p{margin:16px 0 24px}
+    #v3 .hs-film .hs-note{margin-top:28px;padding-top:18px;border-top:1px solid #3a5c45;font-size:14px}
+    #v3 .hs-film .hs-note b{color:#fff}
+    #v3 .hs-cta{display:flex;flex-wrap:wrap;gap:10px}
+    #v3 .v3-home .hs-film .hs-btn.line{border-color:#8fb39a;color:#fff}
+    #v3 .hs-film-p{display:flex;flex-direction:column;min-width:0}
+    #v3 .v3-home a.hs-still{position:relative;display:block;flex:1 1 auto;min-height:clamp(420px,36vw,760px);overflow:hidden}
+    #v3 .hs-still .hs-pic{position:absolute;inset:0;object-position:50% 40%}
+    #v3 .hs-tag{position:absolute;left:16px;bottom:16px;padding:7px 12px;border-radius:8px;background:rgba(12,26,17,.86);font-size:14px;line-height:1.3}
+    #v3 .hs-strip{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px;padding:8px 8px 8px 0}
+    #v3 .hs-strip>*{aspect-ratio:16/9;border-radius:6px}
+    #v3 .v3-home a.hs-add{display:flex;align-items:center;justify-content:center;gap:6px;border:1.5px dashed #8fb39a;color:#fff;font-size:14px;font-weight:600;transition:background .12s}
+    #v3 .hs-add:hover{background:#1d4429}
+    #v3 .hs-add svg,#v3 .hs-make svg{width:16px;height:16px;flex:none}
+    #v3 .hs-film.own{grid-template-columns:minmax(0,420px) minmax(0,1fr);margin:0 var(--hx);border-radius:16px;overflow:hidden}
+    #v3 .hs-film.own .hs-film-t{padding:32px}
+    #v3 .hs-film.own h2{font-size:38px;line-height:1.05}
+    #v3 .hs-film.own p{font-size:16px}
+    #v3 .v3-home .hs-film.own a.hs-still{min-height:340px}
+    /* apps */
+    #v3 .hs-apps{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+    #v3 .hs-four{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+    #v3 .v3-home a.hs-app{position:relative;display:block;overflow:hidden;aspect-ratio:16/10;border-radius:12px;background:#000;color:#fff}
+    #v3 .v3-home a.hs-app.big{aspect-ratio:auto;min-height:340px}
+    #v3 .hs-app .hs-pic{position:absolute;inset:0;transition:filter .15s}
+    #v3 .hs-app:hover .hs-pic,#v3 .hs-pet:hover .hs-pic{filter:brightness(1.12)}
+    #v3 .hs-app>span{position:absolute;left:0;right:0;bottom:0;padding:30px 14px 11px;background:linear-gradient(to top,rgba(0,0,0,.85),rgba(0,0,0,.58) 58%,rgba(0,0,0,0))}
+    #v3 .hs-app b{display:block;font-size:17px;line-height:1.2}
+    #v3 .hs-app small{display:block;margin-top:3px;font-size:13px;line-height:1.35;color:#e3e6ea}
+    #v3 .hs-app.big>span{padding:56px 20px 18px}
+    #v3 .hs-app.big b{font-size:26px}
+    #v3 .hs-app.big small{font-size:15px}
+    /* living NFTs */
+    #v3 .hs-live{margin-top:var(--hy);padding:56px var(--hx);background:#0b1d30}
+    #v3 .hs-pets{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:24px 20px}
+    #v3 .v3-home a.hs-pet{display:flex;flex-direction:column;gap:14px}
+    #v3 .hs-pet>.hs-pic,#v3 .hs-pet>.hs-six{aspect-ratio:1;height:auto;border-radius:12px;transition:filter .15s}
+    #v3 .hs-six{display:flex;align-items:flex-end;justify-content:center;overflow:hidden;background:linear-gradient(to bottom,#8fd0f2 0 62%,#7cc36a 62% 100%)}
+    #v3 .hs-six .hs-pic{width:92%;height:auto;aspect-ratio:1;object-fit:contain;background:none}
+    #v3 .hs-pet b{display:block;font-size:19px;line-height:1.2}
+    #v3 .hs-pet span span{display:block;margin-top:4px;font-size:15px;line-height:1.45;color:#b4c0cc;text-wrap:pretty}
+    #v3 .hs-pet em{display:block;margin-top:8px;font-size:15px;line-height:1.35;font-style:normal;font-weight:600;color:var(--c-accent)}
+    /* make your own */
+    #v3 .hs-make{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,6fr);gap:48px;align-items:center;padding:56px var(--hx);background:#f7931a;color:#17110a}
+    #v3 .hs-make h2{font-size:42px;line-height:1.06;font-weight:800;letter-spacing:-.02em;text-wrap:balance}
+    #v3 .hs-make h2+p{margin:14px 0 22px;max-width:440px;font-size:17px;text-wrap:pretty}
+    #v3 .v3-home a.hs-six-pics{display:block}
+    #v3 .hs-six-pics>span{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+    #v3 .hs-six-pics .hs-pic{aspect-ratio:1;height:auto;border-radius:10px;background:#c9761a}
+    #v3 .hs-six-pics p{margin-top:12px;font-size:14px;text-decoration:underline;text-underline-offset:3px}
+    /* what gets done here, and the rest */
+    #v3 .v3-home-ws{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px}
+    #v3 .v3-home a.v3-wscard{display:flex;flex-direction:column;gap:14px;padding:20px;border:1px solid var(--c-border2);border-radius:12px;background:var(--c-bg2);transition:border-color .15s,background .15s}
+    #v3 .v3-wscard:hover{border-color:var(--c-accent);background:#1b2230}
+    #v3 .v3-wscard .we{color:var(--c-accent);line-height:0}
+    #v3 .v3-wscard .we .v3-ic{width:26px;height:26px}
+    #v3 .v3-wscard .wn{display:block;font-size:17px;line-height:1.25;font-weight:700}
+    #v3 .v3-wscard .wd{display:block;margin-top:5px;font-size:14px;color:#9aa4ae}
+    #v3 .hs-minis{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:0 32px}
+    #v3 .v3-home a.hs-mini{display:flex;align-items:center;gap:14px;min-height:64px;padding:10px 4px;border-top:1px solid var(--c-border2);transition:background .12s}
+    #v3 .hs-mini:hover{background:var(--c-bg2)}
+    #v3 .hs-mini>.v3-ic{width:22px;height:22px;flex:none;color:#9aa4ae}
+    #v3 .hs-mini b{display:block;font-size:15px}
+    #v3 .hs-mini small{display:block;font-size:13px;line-height:1.4;color:#9aa4ae}
+    #v3 .hs-start{padding:32px;border-radius:16px;background:var(--c-bg2)}
+    #v3 .hs-start ol{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px 28px;margin:0;padding:0;list-style:none}
+    #v3 .hs-start li{font-size:14px;color:#9aa4ae}
+    #v3 .hs-start li b{display:block;margin-bottom:4px;font-size:16px;color:var(--c-text)}
+    /* with a wallet */
+    #v3 .v3-dash{display:flex;flex-wrap:wrap;align-items:center;gap:20px 48px;margin:32px var(--hx) 0;padding:22px 26px;border-radius:16px;background:var(--c-bg2)}
+    #v3 .v3-dash h1{font-size:14px;font-weight:500;color:#9aa4ae}
+    #v3 .v3-dbal{font-size:30px;line-height:1.15;font-weight:800;font-variant-numeric:tabular-nums}
+    #v3 .v3-dusd{font-size:13px;color:#9aa4ae;min-height:18px}
+    #v3 .v3-dact{display:flex;flex-wrap:wrap;gap:8px}
+    #v3 .v3-dbtn{display:inline-flex;align-items:center;gap:8px;min-height:44px;padding:0 16px;border:1px solid var(--c-border2);border-radius:10px;background:transparent;color:var(--c-text);font:600 14px/1 inherit;font-family:inherit;cursor:pointer;transition:border-color .12s}
     #v3 .v3-dbtn:hover{border-color:var(--c-accent)}
-    #v3 .v3-dbtn .v3-ic{width:14px;height:14px;color:var(--c-text2)}
-    #v3 .v3-dstats{display:grid;grid-template-columns:1fr 1fr;gap:8px}
-    #v3 .v3-dstat{display:flex;flex-direction:column;gap:2px;background:var(--c-bg2);border:1px solid var(--c-border);border-radius:14px;padding:12px 14px;text-align:left;color:inherit;font-family:inherit;cursor:pointer;min-width:0;transition:border-color .12s}
-    #v3 .v3-dstat:hover{border-color:var(--c-accent)}
-    #v3 .v3-dstat .v{font-size:20px;font-weight:800;font-variant-numeric:tabular-nums;line-height:1.15}
-    #v3 .v3-dstat .l{font-size:11px;color:var(--c-text2)}
-    #v3 .v3-dstat.zero .v{color:var(--c-text3)}
-    #v3 .v3-dstat.hot{border-color:rgba(247,147,26,.5);background:rgba(247,147,26,.06)}
+    #v3 .v3-dbtn .v3-ic{width:17px;height:17px}
+    #v3 .v3-dstats{display:flex;flex:1 1 360px;gap:8px}
+    #v3 .v3-dstat{flex:1 1 0;min-width:0;min-height:56px;padding:6px 10px;border:0;border-radius:10px;background:transparent;color:inherit;font-family:inherit;text-align:left;cursor:pointer;transition:background .12s}
+    #v3 .v3-dstat:hover{background:var(--c-bg3)}
+    #v3 .v3-dstat .v{display:block;font-size:26px;line-height:1.1;font-weight:700;font-variant-numeric:tabular-nums}
     #v3 .v3-dstat.hot .v{color:var(--c-accent)}
-    #v3 .v3-home-all{border-top:1px solid var(--c-border);margin-top:6px;padding-top:10px}
-    #v3 .v3-home-all>summary{list-style:none;display:flex;align-items:center;gap:8px;padding:8px 0 12px;font-size:13px;font-weight:700;color:var(--c-text);cursor:pointer;user-select:none}
+    #v3 .v3-dstat .l{display:block;font-size:13px;line-height:1.35;color:#9aa4ae}
+    #v3 .hs-mine{padding:40px var(--hx) 0}
+    #v3 .hs-mine .hs-top{align-items:center;flex-wrap:nowrap;margin-bottom:16px}
+    #v3 .hs-mine .hs-top>div{flex:1 1 auto}
+    #v3 .hs-mine>.hs-row{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:16px}
+    #v3 .v3-home a.hs-own{display:block;min-width:0}
+    #v3 .hs-own .nf-img,#v3 .hs-own .nf-ph,#v3 .hs-wait{display:flex;align-items:center;justify-content:center;width:100%;aspect-ratio:1;object-fit:cover;border-radius:12px;background:var(--c-bg2);font-size:34px}
+    #v3 .hs-own .nf-pet{object-fit:contain}
+    #v3 .hs-own b{display:block;margin-top:8px;font-size:14px;line-height:1.35;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+    #v3 .hs-own small{display:block;font-size:13px;color:#9aa4ae;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+    #v3 .v3-home a.hs-new{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;aspect-ratio:1;border:1px dashed #4a5563;border-radius:12px;font-size:15px;font-weight:600}
+    #v3 .hs-new:hover{background:var(--c-bg2)}
+    #v3 .hs-new svg{width:26px;height:26px;color:var(--c-accent)}
+    #v3 .hs-cont{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:20px var(--hx) 0;font-size:14px;color:#9aa4ae}
+    #v3 .v3-home .hs-cont a{display:inline-flex;align-items:center;gap:8px;min-height:40px;padding:0 14px;border:1px solid var(--c-border2);border-radius:20px;color:var(--c-text);font-weight:600;transition:border-color .12s}
+    #v3 .hs-cont a:hover{border-color:var(--c-accent)}
+    #v3 .hs-cont .v3-ic{width:16px;height:16px;color:#9aa4ae}
+    #v3 .hs-dash-gap{height:40px}
+    #v3 .v3-home-all{margin-top:28px;border-top:1px solid var(--c-border2);padding-top:6px}
+    #v3 .v3-home-all>summary{list-style:none;display:flex;align-items:center;gap:10px;min-height:48px;padding:6px 4px;font-size:15px;font-weight:700;color:var(--c-text);cursor:pointer;user-select:none}
     #v3 .v3-home-all>summary::-webkit-details-marker{display:none}
     #v3 .v3-home-all>summary:hover{color:var(--c-accent)}
-    #v3 .v3-home-all>summary .cnt{font-size:12px;font-weight:500;color:var(--c-text3)}
-    #v3 .v3-home-all>summary .chev{margin-left:auto;display:inline-flex;color:var(--c-text3);transition:transform .15s;transform:rotate(-90deg)}
+    #v3 .v3-home-all>summary .cnt{font-size:13px;font-weight:500;color:#9aa4ae}
+    #v3 .v3-home-all>summary .chev{margin-left:auto;display:inline-flex;color:#9aa4ae;transition:transform .15s;transform:rotate(-90deg)}
     #v3 .v3-home-all[open]>summary .chev{transform:none}
-    #v3 .v3-home-all>summary .v3-ic{width:16px;height:16px}
-    #v3 .v3-home-foot{margin-top:22px;padding-top:14px;border-top:1px solid var(--c-border);font-size:11px;line-height:1.6;color:var(--c-text3)}
-    #v3 .v3-home-foot a{font-family:monospace;color:var(--c-text2);text-decoration:none;border-bottom:1px dashed var(--c-border2)}
-    #v3 .v3-home-foot a:hover{color:var(--c-accent);border-bottom-color:var(--c-accent)}
-    @media(max-width:700px){
-      #v3 .v3-hero{padding:20px 16px}
-      #v3 .v3-hero-h{font-size:21px}
-      #v3 .v3-steps{grid-template-columns:1fr;gap:10px}
-      #v3 .v3-dash{grid-template-columns:1fr}
-      /* Three full-height cards filled a phone's whole first screen; as rows
-         (icon left, text right) they take about a third of it. */
-      #v3 .v3-home-ws{grid-template-columns:1fr;gap:8px}
-      #v3 .v3-wscard{display:grid;grid-template-columns:42px minmax(0,1fr);column-gap:12px;row-gap:2px;align-items:center;padding:12px 14px}
-      #v3 .v3-wscard .we{grid-row:1 / span 2}
-      #v3 .v3-wscard .wd{grid-column:2}
+    #v3 .v3-home-all>summary .v3-ic{width:18px;height:18px}
+    #v3 .v3-home-foot{display:flex;flex-wrap:wrap;gap:8px 32px;margin-top:var(--hy);padding:20px var(--hx) 28px;border-top:1px solid var(--c-border);font-size:13px;color:#9aa4ae}
+    #v3 .v3-home-foot span{flex:1 1 420px}
+    #v3 .v3-home .v3-home-foot a{color:var(--c-text);text-decoration:underline;text-underline-offset:3px}
+    @media(prefers-reduced-motion:reduce){#v3 .v3-home *{transition:none}}
+    @media(max-width:1100px){
+      #v3 .hs-film{grid-template-columns:minmax(0,7fr) minmax(0,8fr)}
+      #v3 .hs-film-t{padding-right:24px}
+      #v3 .hs-film h1{font-size:44px}
+      #v3 .hs-strip{grid-template-columns:repeat(4,minmax(0,1fr))}
+      #v3 .hs-strip>.hs-pic:nth-child(n+4){display:none}
+      #v3 .v3-home a.hs-add{gap:4px;font-size:13px;white-space:nowrap}
+      #v3 .hs-add svg{width:14px;height:14px}
+      #v3 .hs-pets{grid-template-columns:repeat(2,minmax(0,1fr))}
+      #v3 .hs-mine>.hs-row{grid-template-columns:repeat(3,minmax(0,1fr))}
+      #v3 .hs-minis{grid-template-columns:repeat(2,minmax(0,1fr))}
+    }
+    @media(max-width:900px){
+      #v3 .hs-film,#v3 .hs-film.own,#v3 .hs-apps,#v3 .hs-make{grid-template-columns:minmax(0,1fr)}
+      #v3 .hs-film-p{order:-1}
+      #v3 .hs-strip{padding:8px 8px 0}
+      #v3 .hs-make{gap:28px}
+      #v3 .hs-start ol{grid-template-columns:minmax(0,1fr)}
+      #v3 .v3-home a.hs-app.big{min-height:0;aspect-ratio:16/10}
+    }
+    @media(max-width:768px){
+      #v3 .v3-home{--hx:16px;--hy:40px}
+      #v3 .hs-top{gap:8px 24px;margin-bottom:16px}
+      #v3 .hs-top h1,#v3 .hs-top h2{font-size:25px}
+      #v3 .hs-top p{font-size:15px}
+      #v3 .hs-film-t,#v3 .hs-film.own .hs-film-t{padding:24px 16px 30px}
+      #v3 .hs-film h1{font-size:40px}
+      #v3 .hs-film p{font-size:16px}
+      #v3 .hs-film .hs-note{margin-top:22px;padding-top:16px}
+      #v3 .hs-cta .hs-btn{flex:1 1 100%}
+      #v3 .v3-home a.hs-still,#v3 .v3-home .hs-film.own a.hs-still{min-height:0;height:67vw;max-height:420px}
+      #v3 .hs-tag{left:12px;bottom:12px;font-size:13px}
+      #v3 .hs-live,#v3 .hs-make{padding-top:36px;padding-bottom:36px}
+      #v3 .hs-make h2{font-size:32px}
+      #v3 .hs-make h2+p{font-size:16px}
+      #v3 .hs-start{padding:24px 20px}
+      #v3 .v3-dash{margin-top:16px;padding:18px 16px;gap:16px}
+      #v3 .hs-mine{padding-top:28px}
+    }
+    /* A phone: a caption over a small picture covers half of it, so there it stands below. */
+    @media(max-width:560px){
+      #v3 .hs-strip{grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;padding:6px 6px 0}
+      #v3 .hs-strip>.hs-pic:nth-child(n+3){display:none}
+      #v3 .v3-home a.hs-app:not(.big){aspect-ratio:auto;overflow:visible;background:none}
+      #v3 .hs-app:not(.big) .hs-pic{position:static;height:auto;aspect-ratio:16/10;border-radius:10px}
+      #v3 .hs-app:not(.big)>span{position:static;display:block;padding:8px 0;background:none}
+      #v3 .hs-app:not(.big) b{font-size:16px}
+      #v3 .hs-app:not(.big) small{color:#9aa4ae}
+      #v3 .hs-app.big b{font-size:22px}
+      #v3 .v3-home a.hs-pet{gap:10px}
+      #v3 .hs-pets{gap:24px 12px}
+      #v3 .hs-pet b{font-size:17px}
+      #v3 .hs-pet span span,#v3 .hs-pet em{font-size:14px}
+      #v3 .hs-six-pics>span{gap:8px}
+      #v3 .v3-home-ws,#v3 .hs-minis{grid-template-columns:minmax(0,1fr)}
+      #v3 .v3-home a.v3-wscard{flex-direction:row;padding:16px}
+      #v3 .hs-mine>.hs-row{gap:12px}
+      #v3 .v3-dact{width:100%}
+      #v3 .v3-dact .v3-dbtn{flex:1 1 0;justify-content:center;padding:0 10px}
+      #v3 .v3-dstats{flex-basis:100%}
+      #v3 .v3-dstat{padding:6px 4px}
     }
     /* Phone rules for the header. Kept LAST in the stylesheet on purpose: they
        override the base header rules above, and at equal specificity the later
@@ -4844,15 +4978,108 @@
   `;
 
   /* ── Home screen (lives in shell) ──────────────────────────────────────── */
+  // A showcase of what a person can own here, then the rest (owner's decision, 2027-01-02): a film made in Previz, apps whose owner is whoever holds
+  // their NFT, living NFTs, a collection of one's own pictures; below them the deals, the other pages and the whole catalogue. Plain files and plain
+  // links: the page needs neither the BSV SDK nor any module, and looks the same without the network. What changes by itself is filled in after the
+  // paint by _fillHome(): how much of the film is shot, what the apps cost, what the wallet holds.
+  const HOME_FILM = '/d/previz/bf219a23e70d500af213';
+  // cents and trial (seconds) are what the apps asked on 2027-01-02; the list of apps, when it comes, has the last word.
+  const HOME_APPS = [
+    { id:'app_tinfoil_myd85pa3',     name:'Tinfoil',     pic:'tinfoil',     to:'/d/tinfoil',     say:'A costume ball in a silver studio, 1967', cents:100, trial:600 },
+    { id:'app_moongate_mycpbxd3',    name:'Moongate',    pic:'moongate',    to:'/d/moongate',    cents:1,   trial:300 },
+    { id:'app_blacklight_mycu633n',  name:'Blacklight',  pic:'blacklight',  to:'/d/blacklight',  cents:100, trial:600 },
+    { id:'app_redline_mycthu1i',     name:'Redline',     pic:'redline',     to:'/d/redline',     cents:100, trial:600 },
+    { id:'app_night_train_mycjb8m4', name:'Night Train', pic:'night-train', to:'/d/night-train', cents:1,   trial:300 },
+  ];
+  const HOME_PETS = [
+    { name:'Starling',   pic:'starling', to:'/starling',     say:'A bird that learns its songs from other birds.',         act:'Practise without a wallet' },
+    { name:'OGTOM',      pic:'ogtom',    to:'/ogtom',        say:'A cat or a zebra in a pocket console.',                  act:'Try the demo cat' },
+    { name:'Bonsai',     pic:'bonsai',   to:'/bonsaft/demo', say:'A tree that grows with block time. Age can’t be bought.', act:'Try the demo tree' },
+    { name:'Tamagotchi', pic:'',         to:'/tamagotchi',   say:'Six animals and a 3D town to live in.',                  act:'See the pets' },
+  ];
+  // Ready solutions only (local-test/flows-solutions-page-test.mjs checks them against the readiness ledger), and Flows itself.
+  const HOME_DEALS = [
+    { page:'solutions', id:'safe-deal', icon:'policy',    name:'Safe deal',        say:'Buy something and pay only after you receive it. A dispute goes to an arbiter you both chose.' },
+    { page:'solutions', id:'split',     icon:'payroll',   name:'Split a payment',  say:'Pay several people at once in fixed shares: a gig fee, a prize, a shared bill.' },
+    { page:'solutions', id:'sign',      icon:'contracts', name:'Document signing', say:'The people you name sign in order, and anyone can check the signatures later.' },
+    { page:'flows',     id:'',          icon:'flows',     name:'Flows',            say:'Collect approvals, move money in steps, leave a receipt anyone can check.' },
+  ];
+  const HOME_MORE = { discover:'Needs and offers on a map', taskboard:'Post work with a reward', datamarket:'Files, datasets and paid APIs', rental:'Tools and gear by the day', bookstore:'Books priced in cents', pixel:'One canvas, 625 contracts', invoice:'Bills a customer pays by a link', payroll:'Pay many people at once' };
+  let _homeApps = null, _homeShot = '', _homeMine = null;   // what _fillHome() has learned, kept so that a redraw shows it at once
+
+  function _homePrice(a) {
+    const live = _homeApps && Object.hasOwn(_homeApps, a.id) ? _homeApps[a.id] : a;
+    const cents = Number(live.cents) || 0, sats = Number(live.price) || 0, min = Math.round((Number(live.trial) || 0) / 60);
+    const price = cents ? (cents < 100 ? cents + '¢' : '$' + (cents % 100 ? (cents / 100).toFixed(2) : cents / 100)) : sats ? sats.toLocaleString('en-US') + ' sat' : '';
+    return (a.say ? a.say + '. ' : '') + (!price ? 'Free' : min ? `${min} min free, then ${price}` : price);
+  }
+
   function _homeHTML() {
     const inboxCount = State.get('inboxCount');
     const approvalsCount = State.get('approvalsCount');
-    const activeAgents = State.get('activeAgentsCount');
-    // Running host roles (bc.hosts) — managed via Run Agent → Control Room.
+    // Agents, and running host roles (bc.hosts): both are managed in Run Agent.
     const hostsRunning = (() => { try { return (bc.hosts?.list?.() || []).filter(h => h.running).length; } catch { return 0; } })();
+    const working = (State.get('activeAgentsCount') || 0) + hostsRunning;
     const walletState = State.get('wallet') || {};
     const walletOn = !!(walletState.connected || walletState.address);
+    // Business mode hides the leisure sections (see _BUSINESS_HIDDEN_SECTIONS), and on this page that is the showcase.
+    const show = !_businessMode();
 
+    const plus = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>';
+    // data-go: a plain click stays in this page (_homeClick); everything else a link can do still works.
+    const go = (to, cls, body, more = '') => `<a href="${_escHtml(to)}" data-go class="${cls}"${more}>${body}</a>`;
+    const pic = (name, alt, more = 'loading="lazy"') => `<img class="hs-pic" src="/img/home/${name}.webp" alt="${_escHtml(alt)}" decoding="async" ${more}>`;
+    const head = (title, say, link = '', h = 'h2') => `<div class="hs-top"><div><${h}>${title}</${h}>${say ? `<p>${say}</p>` : ''}</div>${link}</div>`;
+    const more = (text, to) => go(to, 'hs-more', text + _ic('ui-arrow'));
+
+    // ── the film ──
+    const still = `<div class="hs-film-p">
+        ${go(HOME_FILM, 'hs-still', `<img class="hs-pic" src="/img/home/giant.webp" srcset="/img/home/giant-s.webp 860w, /img/home/giant.webp 1600w" sizes="(max-width:900px) 100vw, 64vw" fetchpriority="high" alt="A scene from The Selfish Giant: the red-bearded Giant in a green coat shouts at four children in his garden">
+        <span class="hs-tag"><b>The Selfish Giant</b><span id="v3-home-shot">${_escHtml(_homeShot)}</span></span>`)}
+        ${walletOn ? '' : `<div class="hs-strip">${[['After school', 1], ['My own garden is my own garden', 2], ['Winter moves in', 3], ['In every tree a little child', 4]].map(([t, i]) => pic('scene-' + i, 'A scene of the film: ' + t, '')).join('')}${go(HOME_FILM, 'hs-add', plus + 'Your scene')}</div>`}
+      </div>`;
+    const film = !show ? '' : `
+      <section class="hs-film${walletOn ? ' own' : ''}">
+        <div class="hs-film-t">
+          <${walletOn ? 'h2' : 'h1'}>Make a film together</${walletOn ? 'h2' : 'h1'}>
+          <p>${walletOn ? 'In Previz any AI turns a page of your script into a 3D scene. Add the next one to this film or start your own. Free.' : 'In Previz any AI turns a page of your script into a small 3D scene. Friends add theirs, you pick the best and save the film as a video.'}</p>
+          <div class="hs-cta">${go(HOME_FILM, 'hs-btn pri', 'Watch the film')}${go('/d/previz', 'hs-btn line', 'Open Previz')}</div>
+          ${walletOn ? '' : '<p class="hs-note"><b>Free, and watching needs no wallet.</b> Previz is an NFT too: whoever holds it owns the app.</p>'}
+        </div>
+        ${still}
+      </section>`;
+
+    // ── apps, living NFTs, one's own collection ──
+    const app = (a, big) => go(a.to, 'hs-app' + (big ? ' big' : ''), `${big
+      ? `<img class="hs-pic" src="/img/home/tinfoil.webp" srcset="/img/home/tinfoil-s.webp 760w, /img/home/tinfoil.webp 1280w" sizes="(max-width:900px) 100vw, 42vw" loading="lazy" decoding="async" alt="${_escHtml(a.name)}, a scene from the app">`
+      : pic(a.pic, a.name + ', a scene from the app')}<span><b>${_escHtml(a.name)}</b><small data-home-price="${_escHtml(a.id)}">${_escHtml(_homePrice(a))}</small></span>`);
+    const showcase = !show ? '' : `
+      <section class="hs-sec">${head('Apps you can own', 'Previz is one of them. Whoever holds an app’s NFT owns the app: they publish its next versions and get its income.', more('All the apps', '/nft'))}
+        <div class="hs-apps">${app(HOME_APPS[0], true)}<div class="hs-four">${HOME_APPS.slice(1).map(a => app(a)).join('')}</div></div>
+      </section>
+      <section class="hs-live">${head('Living NFTs', 'They hatch, grow and get hungry in real time. Each lives on the blockchain, not on our server.')}
+        <div class="hs-pets">${HOME_PETS.map(p => go(p.to, 'hs-pet', `${p.pic ? pic(p.pic, p.name) : '<span class="hs-six"><img class="hs-pic" src="/tamagotchi-pet.webp" loading="lazy" decoding="async" alt="Six pets: fox, panda, bunny, raccoon, shiba and koala"></span>'}<span><b>${p.name}</b><span>${p.say}</span><em>${p.act}</em></span>`)).join('')}</div>
+      </section>
+      <section class="hs-make">
+        <div><h2>Your pictures, your collection</h2>
+          <p>Pick up to 10 pictures, give them a name and launch. It is one transaction, usually under 1¢. Then sell them or give them away by link, even to someone without a wallet.</p>
+          ${go('/nft/new', 'hs-btn ink', 'Launch a collection')}</div>
+        ${go('/nft/toolimals-vcjt4k0j8bkz', 'hs-six-pics', `<span>${['Drillhog', 'Pinch', 'Inchy', 'Dabs', 'Sawyer', 'Knock'].map((n, i) => pic('toolimal-' + (i + 1), n + ', a Toolimal')).join('')}</span><p>Toolimals, six NFTs launched here in one transaction</p>`)}
+      </section>`;
+
+    // ── what gets done here ──
+    const sol = _flag('solutionsUI');
+    const deals = (sol ? HOME_DEALS : [{ page:'contracts', id:'', icon:'contracts', name:'Smart Contracts', say:'Deploy and call contracts on the blockchain.' }, HOME_DEALS[3]]).map(d =>
+      go('/' + d.page + (d.id ? '/' + d.id : ''), 'v3-wscard', `<span class="we">${_ic(d.icon)}</span><span><span class="wn">${d.name}</span><span class="wd">${d.say}</span></span>`)).join('');
+    const done = `
+      <section class="hs-sec"${sol ? ' id="v3-home-sol"' : ''}>${head('Get something done', 'Agreements and payments that prove themselves on-chain.', sol ? more('All solutions', '/solutions') : '', show || walletOn ? 'h2' : 'h1')}
+        <div class="v3-home-ws"${sol ? ' id="v3-home-sol-cards"' : ''}>${deals}</div>
+      </section>`;
+
+    // ── the other pages, and the whole catalogue: the same MENU registry as the sidebar, so the two cannot drift ──
+    const entry = (page) => MENU.find(m => m.page === page && !m.params && _menuVisible(m));
+    const minis = (show ? ['discover', 'taskboard', 'datamarket', 'rental', 'bookstore', 'pixel'] : ['invoice', 'payroll', 'datamarket', 'rental', 'discover', 'taskboard']).map(entry).filter(Boolean)
+      .map(m => go('/' + m.page, 'hs-mini', `${_ic(m.page, m.icon)}<span><b>${_escHtml(m.label)}</b><small>${HOME_MORE[m.page]}</small></span>`)).join('');
     // `ico` is ready-made markup: _ic() output (SVG, or an escaped emoji).
     const tile = (ico, nm, page, badge) =>
       `<button class="v3-tile" onclick="__v3.nav(${jsq(page)})">
@@ -4864,214 +5091,154 @@
     const menuTile = (m) => m.params
       ? `<button class="v3-tile" onclick="${_navCall(m)}"><div class="v3-tile-em">${_ic(m.key || m.page, m.icon)}</div><div class="v3-tile-nm">${_escHtml(m.label)}</div></button>`
       : tile(_ic(m.page, m.icon), m.label, m.page, homeBadge(m));
-    const pagesToTiles = (pages) => pages.map(p => MENU.find(m => m.page === p)).filter(m => m && _menuVisible(m)).map(menuTile).join('');
-
-    // Workspace — flagship surfaces rendered as descriptive cards, not
-    // anonymous tiles: the sidebar pins this section, home mirrors that emphasis.
-    const WS_DESC = {
-      solutions: 'A safe deal, a shared fund, a promise backed by money — ready to set up',
-      contracts: 'Deploy & call sCrypt contracts on-chain',
-      flows: 'Collect approvals, move money in steps, leave a receipt anyone can check',
-    };
-    const wsCards = MENU.filter(m => m.section === 'Workspace' && _menuVisible(m)).map(m =>
-      `<button class="v3-wscard" onclick="${_navCall(m)}">
-        <div class="we">${_ic(m.page, m.icon)}</div>
-        <div class="wn">${_escHtml(m.label)}</div>
-        <div class="wd">${_escHtml(WS_DESC[m.page] || '')}</div>
-      </button>`).join('');
-
-    // Recent activity — last broadcasts from bc.txHistory. Hidden while empty.
-    const hist = (bc.txHistory?.list?.() || []).slice(0, 5);
-    const activity = hist.length ? `
-      <div class="v3-home-group">
-        <div class="v3-home-ghdr">Recent activity</div>
-        <div class="v3-home-act">${hist.map(h => {
-          const ago = h.broadcastedAt ? Math.round((Date.now() - h.broadcastedAt) / 1000) : 0;
-          const agoStr = ago < 60 ? ago + 's' : ago < 3600 ? Math.round(ago / 60) + 'm' : ago < 86400 ? Math.round(ago / 3600) + 'h' : Math.round(ago / 86400) + 'd';
-          const link = h.txid
-            ? `<a href="https://whatsonchain.com/tx/${_escHtml(h.txid)}" target="_blank" rel="noopener" style="font-family:monospace;font-size:10px;color:var(--c-blue);text-decoration:none;flex-shrink:0">${_escHtml(h.txid.slice(0, 10))}…</a>`
-            : `<span style="font-size:10px;color:var(--c-red);flex-shrink:0">${_escHtml(h.error || 'failed')}</span>`;
-          return `<div class="v3-act-row">
-            <span>${h.status === 'sent' ? '✅' : '❌'}</span>
-            <span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${_escHtml(h.label || '')}</span>
-            ${link}
-            <span style="color:var(--c-text3);font-size:10px;flex-shrink:0">${agoStr} ago</span>
-          </div>`;
-        }).join('')}</div>
-      </div>` : '';
-
-    // The full catalogue, derived from the same MENU registry as the sidebar so
-    // the two can never drift. It used to BE the home screen — 29 tiles that
-    // repeated the sidebar beside them; now it is one collapsed block at the
-    // bottom (the choice is remembered), and the screen above it is about the
-    // person, not the menu. Home-specific grouping: 'Workspace' is the card row
-    // above; single-entry 'Explore' merges into 'Market'; 'Top 7' stays hidden
-    // until the apps snapshot actually delivers a ranking.
-    const HOME_SECTIONS = SECTION_ORDER.filter(s => s !== 'Workspace' && s !== 'Explore');
-    let allCount = 0;
-    const groups = HOME_SECTIONS.map(sec => {
+    // Single-entry 'Explore' merges into 'Market'; 'Top 7' stays hidden until the apps snapshot actually delivers a ranking.
+    const groups = SECTION_ORDER.filter(s => s !== 'Explore').map(sec => {
       let items = MENU.filter(m => m.section === sec && _menuVisible(m));
       if (sec === 'Market') items = MENU.filter(m => m.section === 'Explore' && _menuVisible(m)).concat(items);
       let tiles = items.map(menuTile);
       if (sec === 'Top 7') {
-        // Filled from the cached apps snapshot (top20 ATP2 ranking).
         const builtinPages = new Set(MENU.map(m => m.page));
         const installedIds = new Set((State.get('installedApps') || []).map(a => a.id));
         const top = Array.isArray(_top20Cache) ? _top20Cache.slice(0, 7) : [];
-        if (!top.length) return null;
         tiles = top.map(a => tile(_escHtml(a.icon || '📦'), String(a.name || a.appId).slice(0, 14),
           builtinPages.has(a.appId) ? a.appId : (installedIds.has(a.appId) ? 'app-' + a.appId : 'build-app'), ''));
       }
-      if (!tiles.length) return null;
-      return { sec, tiles };
+      return tiles.length ? { sec, tiles } : null;
     }).filter(Boolean);
-    // Append installed third-party apps to the Apps group (same as the sidebar).
+    // Installed third-party apps join the Apps group (same as the sidebar).
     const installed = (State.get('installedApps') || []).filter(a => a && APP_ID_RE.test(a.id || '') && !MENU.some(m => m.page === a.id));
-    if (installed.length) {
-      const appsGroup = groups.find(g => g.sec === 'Apps');
-      if (appsGroup) for (const a of installed) appsGroup.tiles.push(tile(_escHtml(a.icon || '📦'), (a.name || a.id).slice(0, 14), 'app-' + a.id, ''));
-    }
-    for (const g of groups) if (g.sec !== 'Top 7') allCount += g.tiles.length;
-    // "Continue" — the pages this browser opened last (see _recentPush).
-    const recentTiles = pagesToTiles(_recentPages());
-    const recent = recentTiles ? `
-      <div class="v3-home-group">
-        <div class="v3-home-ghdr">Continue</div>
-        <div class="v3-home-tiles">${recentTiles}</div>
-      </div>` : '';
-
-    // Collapsed unless the person opened it — or has a wallet but nothing else
-    // to look at yet (no recent pages, no activity), where an almost empty
-    // screen would be worse than the catalogue.
-    const allOpen = (() => {
-      let v = null;
-      try { v = localStorage.getItem('bc_v3_home_all'); } catch {}
-      return v === null ? (walletOn && !recentTiles && !activity) : v === '1';
-    })();
-    const allApps = groups.length ? `
-      <details class="v3-home-all"${allOpen ? ' open' : ''} ontoggle="try{localStorage.setItem('bc_v3_home_all',this.open?'1':'0')}catch(e){}">
-        <summary>${_ic('ui-apps')}All apps <span class="cnt">${allCount}</span><span class="chev">${_ic('ui-chev')}</span></summary>
+    const appsGroup = groups.find(g => g.sec === 'Apps');
+    if (appsGroup) for (const a of installed) appsGroup.tiles.push(tile(_escHtml(a.icon || '📦'), (a.name || a.id).slice(0, 14), 'app-' + a.id, ''));
+    const allCount = groups.reduce((n, g) => n + (g.sec === 'Top 7' ? 0 : g.tiles.length), 0);
+    const allOpen = (() => { try { return localStorage.getItem('bc_v3_home_all') === '1'; } catch { return false; } })();
+    const rest = `
+      <section class="hs-sec">${head('More on 1BitClaw', '')}
+        <div class="hs-minis">${minis}</div>
+        <details class="v3-home-all"${allOpen ? ' open' : ''} ontoggle="try{localStorage.setItem('bc_v3_home_all',this.open?'1':'0')}catch(e){}">
+          <summary>${_ic('ui-apps')}All apps <span class="cnt">${allCount}</span><span class="chev">${_ic('ui-chev')}</span></summary>
 ${groups.map(g => `
-        <div class="v3-home-group">
-          <div class="v3-home-ghdr">${_escHtml(g.sec)}</div>
-          <div class="v3-home-tiles">${g.tiles.join('')}</div>
-        </div>`).join('')}
-      </details>` : '';
+          <div class="v3-home-group">
+            <div class="v3-home-ghdr">${_escHtml(g.sec)}</div>
+            <div class="v3-home-tiles">${g.tiles.join('')}</div>
+          </div>`).join('')}
+        </details>
+      </section>`;
 
-    // Top block. No wallet: say what this is and what to do first — the header
-    // button and this one are the same action. With a wallet: the person's own
-    // numbers. Counters are always shown (a zero is an answer), the non-zero
-    // ones that want attention are highlighted.
-    const stat = (n, label, page, params, hot) =>
-      `<button class="v3-dstat${n ? (hot ? ' hot' : '') : ' zero'}" onclick="__v3.nav(${jsq(page)}${params ? `, ['${params}']` : ''})">
-        <span class="v">${n || 0}</span><span class="l">${label}</span>
-      </button>`;
+    // ── the person ──
+    // "Continue" — the pages this browser opened last (see _recentPush).
+    const recentLinks = _recentPages().map(entry).filter(Boolean).slice(0, 5).map(m => go('/' + m.page, '', _ic(m.page, m.icon) + _escHtml(m.label))).join('');
+    const recent = recentLinks ? `<nav class="hs-cont" aria-label="Pages you opened last">Continue ${recentLinks}</nav>` : '';
+    // Recent activity — last broadcasts from bc.txHistory. Hidden while empty.
+    const hist = walletOn ? (bc.txHistory?.list?.() || []).slice(0, 5) : [];
+    const activity = hist.length ? `
+      <section class="hs-sec">${head('Recent activity', '', more('Outbox', '/outbox'))}
+        <div class="v3-home-act">${hist.map(h => {
+          const ago = h.broadcastedAt ? Math.round((Date.now() - h.broadcastedAt) / 1000) : 0;
+          const agoStr = ago < 60 ? ago + 's' : ago < 3600 ? Math.round(ago / 60) + 'm' : ago < 86400 ? Math.round(ago / 3600) + 'h' : Math.round(ago / 86400) + 'd';
+          const link = h.txid
+            ? `<a href="https://whatsonchain.com/tx/${_escHtml(h.txid)}" target="_blank" rel="noopener" style="font-family:monospace;font-size:12px;color:var(--c-blue);flex-shrink:0">${_escHtml(h.txid.slice(0, 10))}…</a>`
+            : `<span style="font-size:12px;color:var(--c-red);flex-shrink:0">${_escHtml(h.error || 'failed')}</span>`;
+          return `<div class="v3-act-row">
+            <span>${h.status === 'sent' ? '✅' : '❌'}</span>
+            <span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${_escHtml(h.label || '')}</span>
+            ${link}
+            <span style="color:#9aa4ae;font-size:12px;flex-shrink:0">${agoStr} ago</span>
+          </div>`;
+        }).join('')}</div>
+      </section>` : '';
+    // Counters are always shown (a zero is an answer); the ones that want attention are highlighted.
+    const stat = (n, label, page, hot) =>
+      `<button class="v3-dstat${n && hot ? ' hot' : ''}" onclick="__v3.nav(${jsq(page)})"><span class="v">${Number(n) || 0}</span><span class="l">${label}</span></button>`;
     const bal = State.get('balance');
-    const top = walletOn ? `
-      <div class="v3-dash">
-        <div class="v3-dcard">
-          <div class="v3-dlabel">Balance</div>
+    const dash = walletOn ? `
+      <section class="v3-dash">
+        <div><h1>Balance</h1>
           <div class="v3-dbal" id="v3-home-balance">${bal != null ? (bal / 1e8).toFixed(8) + ' BSV' : '…'}</div>
-          <div class="v3-dusd" id="v3-home-balance-usd"></div>
-          <div class="v3-dact">
-            <button class="v3-dbtn" onclick="__v3.showQR()">${_ic('ui-qr')}Deposit</button>
-            <button class="v3-dbtn" onclick="__v3.sendPayment()">${_ic('ui-send')}Send</button>
-            <button class="v3-dbtn" onclick="__v3.nav('wallet')">${_ic('wallet')}Wallet</button>
-          </div>
+          <div class="v3-dusd" id="v3-home-balance-usd"></div></div>
+        <div class="v3-dact">
+          <button class="v3-dbtn" onclick="__v3.showQR()">${_ic('ui-qr')}Deposit</button>
+          <button class="v3-dbtn" onclick="__v3.sendPayment()">${_ic('ui-send')}Send</button>
+          <button class="v3-dbtn" onclick="__v3.nav('wallet')">${_ic('wallet')}Wallet</button>
         </div>
         <div class="v3-dstats">
-          ${stat(inboxCount, 'Unread in Inbox', 'inbox', '', true)}
-          ${stat(approvalsCount, 'Waiting in Outbox', 'outbox', '', true)}
-          ${stat(activeAgents, 'Active agents', 'run-agent', '', false)}
-          ${stat(hostsRunning, 'Running hosts', 'run-agent', 'hosts', false)}
+          ${stat(inboxCount, 'Unread in Inbox', 'inbox', true)}
+          ${stat(approvalsCount, 'Waiting in Outbox', 'outbox', true)}
+          ${stat(working, 'Agents and hosts', 'run-agent', false)}
         </div>
-      </div>` : `
-      <div class="v3-hero">
-        <div class="v3-hero-k">On-chain apps on Bitcoin SV</div>
-        <h1 class="v3-hero-h">Contracts, flows and payments that prove themselves on-chain</h1>
-        <p class="v3-hero-p">Every post, task, payment and app here is a <b>BSV transaction</b> — public, permanent, and usually a fraction of a cent. Browsing needs no wallet; publishing does.</p>
-        <div class="v3-hero-cta">
-          <button class="v3-btn-pri" onclick="__v3.nav('wallet')">${_ic('wallet')}Connect wallet</button>
-          ${_flag('solutionsUI')
-            ? `<button class="v3-btn-sec" onclick="__v3.nav('solutions')">See what you can set up${_ic('ui-arrow')}</button>`
-            : `<button class="v3-btn-sec" onclick="__v3.nav('discover')">Look around first${_ic('ui-arrow')}</button>`}
-          <a class="v3-hero-gh" href="${_GH_URL}" target="_blank" rel="noopener" title="The code of the main modules, MIT licence. The site runs exactly these files.">${_GH_ICON}Open source on GitHub</a>
-        </div>
-        <ol class="v3-steps">
-          <li class="v3-step"><span class="n">1</span><span><b>Connect or create a wallet</b>Paste a key, generate a new one, or use a wallet extension.</span></li>
-          <li class="v3-step"><span class="n">2</span><span><b>Add a few cents of BSV</b>Scan the deposit QR — a transaction usually costs a fraction of a cent.</span></li>
-          <li class="v3-step"><span class="n">3</span><span><b>Publish</b>Everything you do is queued in the Outbox for review before it is broadcast.</span></li>
-        </ol>
-      </div>`;
-
-    // Browsable without a wallet — shown to a visitor who has not connected.
-    const tryTiles = walletOn ? '' : pagesToTiles(['discover', 'social', 'taskboard', 'play', 'pixel', 'bookstore']);
-    const tryRow = tryTiles ? `
-      <div class="v3-home-group">
-        <div class="v3-home-ghdr">Explore without a wallet</div>
-        <div class="v3-home-tiles">${tryTiles}</div>
-      </div>` : '';
+      </section>${recent}<div id="v3-home-mine">${_homeMineHTML(walletState.address)}</div>${show ? '<div class="hs-dash-gap"></div>' : ''}` : '';
+    const start = walletOn ? '' : `
+      <section class="hs-sec"><div class="hs-start">${head('When you want to buy or publish', '', go('/wallet', 'hs-btn line', 'Connect wallet'))}
+        <ol>
+          <li><b>Connect or create a wallet</b>Paste a key, generate a new one, or use a wallet extension.</li>
+          <li><b>Add a few cents of BSV</b>Scan the deposit QR. A transaction usually costs a fraction of a cent.</li>
+          <li><b>Check and send</b>What you publish waits in the Outbox for your review first.</li>
+        </ol></div>
+      </section>`;
 
     // On-chain proof, as something checkable (the manifest txid this page
     // booted from) rather than as a logo. Worded as "published on-chain", not
     // "loaded from chain" — modules are CDN-first, integrity-checked, with the
     // on-chain copy as fallback.
     const mlTxid = (window.__LQ__ && /^[0-9a-f]{64}$/.test(window.__LQ__.mlTxid || '')) ? window.__LQ__.mlTxid : '';
-    const foot = `<div class="v3-home-foot">Every post, task, payment and app here is a BSV transaction — public and permanent.${mlTxid ? ` This app is published on-chain: <a href="https://whatsonchain.com/tx/${mlTxid}" target="_blank" rel="noopener" title="The manifest this app booted from">${mlTxid.slice(0, 8)}…${mlTxid.slice(-6)} ↗</a>` : ''} The code of the main modules is open: <a href="${_GH_URL}" target="_blank" rel="noopener">GitHub ↗</a></div>`;
+    const foot = `<footer class="v3-home-foot"><span>Every post, payment and app here is a BSV transaction: public and permanent.${mlTxid ? ` This site is published on-chain too: <a href="https://whatsonchain.com/tx/${mlTxid}" target="_blank" rel="noopener" title="The manifest this site booted from">${mlTxid.slice(0, 8)}…${mlTxid.slice(-6)}</a>` : ''}</span><a href="${_GH_URL}" target="_blank" rel="noopener" title="The code of the main modules, MIT licence. The site runs exactly these files.">Open source on GitHub</a></footer>`;
 
-    // solutions-first-ui-plan §3.3 — the ready solutions, filled in after the
-    // paint by _fillHomeSolutions(): which ones are ready is computed from the
-    // readiness ledger, and home must not wait for two JSON files to appear.
-    const solRow = _flag('solutionsUI') ? `
-      <div class="v3-home-group" id="v3-home-sol" style="display:none">
-        <div class="v3-home-ghdr">Get something done</div>
-        <div class="v3-home-ws" id="v3-home-sol-cards"></div>
-      </div>` : '';
-
-    return `<div class="v3-home"><div class="v3-home-inner">
-${top}
-${solRow}
-      <div class="v3-home-group">
-        <div class="v3-home-ghdr">Workspace</div>
-        <div class="v3-home-ws">${wsCards}</div>
-      </div>
-${recent}
-${walletOn ? activity : tryRow}
-${allApps}
-${foot}
-    </div></div>`;
+    return `<div class="v3-home">${walletOn
+      ? dash + film + showcase + activity + done + rest
+      : film + recent + showcase + done + rest + start}${foot}</div>`;
   }
 
-  function _bindHomeEvents() { _fillHomeSolutions(); }
+  /** The row "My NFTs": what nft.js found for this address; grey squares while it looks, if there was something last time; nothing at all if there is nothing. */
+  function _homeMineHTML(addr) {
+    const got = _homeMine && _homeMine.addr === addr ? _homeMine : null, LS = 'bc_v3_home_mine';
+    let n = got ? got.count : 0; if (!got) { try { const [a, c] = String(localStorage.getItem(LS) || '').split(':'); if (a === addr) n = Number(c) || 0; } catch {} }
+    if (!addr || !n || _businessMode()) return '';
+    const cells = got ? got.items.map(x => `<a class="hs-own" href="${_escHtml(x.href)}" data-go>${x.pic}<b>${_escHtml(x.name)}</b><small>${_escHtml(x.note)}</small></a>`).join('') : '<span class="hs-wait"></span>'.repeat(Math.min(5, n));
+    return `<section class="hs-mine"><div class="hs-top"><div><h2>My NFTs</h2></div><a class="hs-more" href="/nft/mine" data-go>See all${n > 5 ? ' ' + n : ''}${_ic('ui-arrow')}</a></div>
+      <div class="hs-row">${cells}<a class="hs-new" href="/nft/new" data-go><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Make one</a></div></section>`;
+  }
 
-  // Ready solutions for home: the same list /solutions shows, from the same
-  // module, so the two cannot disagree. Loaded lazily and only with the flag.
-  let _homeSolLoad = null;
-  function _fillHomeSolutions() {
-    if (!_flag('solutionsUI')) return;
-    if (!_homeSolLoad) {
-      _homeSolLoad = (async () => {
-        await _loadModule('solutions-catalog');
-        if (!window.BitClawMindmapTemplates) await _loadModule('mindmap-templates');
-        await _loadModule('solutions');
-        return (await window.__v3sol?.ready?.()) || [];
-      })().catch(() => { _homeSolLoad = null; return []; });
-    }
-    _homeSolLoad.then(list => {
-      const box = document.getElementById('v3-home-sol');
-      const cards = document.getElementById('v3-home-sol-cards');
-      if (!box || !cards || !list.length) return;
-      cards.innerHTML = list.map(x => `<button class="v3-wscard" onclick="__v3.nav('solutions', ${jsq(x.id)})">
-          <div class="we">${_escHtml(x.icon)}</div>
-          <div class="wn">${_escHtml(x.title)}</div>
-          <div class="wd">${_escHtml(x.oneLiner)}</div>
-        </button>`).join('') + `<button class="v3-wscard" onclick="__v3.nav('solutions', 'early')">
-          <div class="we">🧪</div>
-          <div class="wn">Early access</div>
-          <div class="wd">Solutions still being proven with real money — try them, knowing what is missing</div>
-        </button>`;
-      box.style.display = '';
-    });
+  // A plain click on a link of this page opens it here, without loading the site again; with Ctrl, Cmd, Shift or the middle button it is an ordinary link.
+  function _homeClick(e) {
+    const a = e.target?.closest?.('.v3-home a[data-go]');
+    if (!a || e.defaultPrevented || e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+    e.preventDefault();
+    const [page, ...params] = a.getAttribute('href').split('/').filter(Boolean);
+    const main = document.getElementById('v3-main'); if (main) main.scrollTop = 0;
+    if (page !== 'd') { Router.navigate(page, true, params); return; }
+    history.pushState({}, '', a.getAttribute('href')); _handleDnsLink(params[0]);
+  }
+
+  let _homeBound = false;
+  function _bindHomeEvents() {
+    if (!_homeBound) { _homeBound = true; document.addEventListener('click', _homeClick); }
+    _fillHome();
+  }
+
+  function _fillHome() {
+    if (!_homeShot) fetch('https://api.1bitclaw.com/apps/film/' + HOME_FILM.split('/').pop(), { signal: AbortSignal.timeout?.(8000) }).then(r => r.ok ? r.json() : null).then(c => {
+      const shot = Number(c?.shot), pages = Number(c?.pages); if (!(shot > 0 && pages >= shot)) return;
+      _homeShot = shot < pages ? `, ${shot} of ${pages} scenes shot` : `, all ${pages} scenes shot`;
+      const el = document.getElementById('v3-home-shot'); if (el) el.textContent = _homeShot;
+    }).catch(() => {});
+    const addr = (State.get('wallet') || {}).address;
+    if (addr && !_businessMode() && !(_homeMine?.addr === addr && Date.now() - _homeMine.at < 60000)) _fillHomeMine(addr);
+  }
+
+  // Called when the list of apps has come (_refreshTop7Sidebar).
+  function _paintHomePrices(apps) {
+    _homeApps = apps && typeof apps === 'object' && !Array.isArray(apps) ? apps : _homeApps;
+    for (const a of HOME_APPS) { const el = document.querySelector(`[data-home-price="${a.id}"]`); if (el) el.textContent = _homePrice(a); }
+  }
+
+  let _homeMineLoad = null;
+  function _fillHomeMine(addr) {
+    return _homeMineLoad ||= (async () => {
+      await Promise.all([_loadModule('dm-core'), _loadModule('nft-core')]); await _loadModule('nft');
+      const got = await window.BitClawV2Modules.nft.mine(bc, addr); if (!got) return;
+      _homeMine = { addr, at: Date.now(), ...got };
+      try { localStorage.setItem('bc_v3_home_mine', addr + ':' + got.count); } catch {}
+      const box = document.getElementById('v3-home-mine'); if (box && (State.get('wallet') || {}).address === addr) box.innerHTML = _homeMineHTML(addr);
+    })().catch(e => console.warn('[home] my NFTs', e?.message || e)).finally(() => { _homeMineLoad = null; });
   }
 
   /* ── Fallback view ─────────────────────────────────────────────────────── */
