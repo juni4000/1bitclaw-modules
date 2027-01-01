@@ -11186,6 +11186,7 @@ bc.autoprocess = {
     },
 
     async _broadcastItem(item, wif) {
+      const old = bc.appStore?.stale?.(item); if (old) throw new Error(old);
       await bc.outbox.update(item.id, { status: 'broadcasting' });
       // 📡 Free Post (2026-09-05) — publishes over the relay, never as a
       // transaction. MUST be intercepted before the generic OP_RETURN tail
@@ -11804,13 +11805,25 @@ if (!bc.lightIndex) bc.lightIndex = (() => {
       if (!/^[A-Z][A-Z0-9_]{0,23}\|/.test(d.record || '') || d.record.length > 60000) return null;
       return { ...base, type: 'op_return', record: d.record, anchors: (Array.isArray(d.anchors) ? d.anchors : []).filter(a => typeof a === 'string').slice(0, 12), meta };
     };
-    // Paid apps (Build App). The price stands in the manifest (`price: { sats }`); a purchase is APP_BUY|1|<appId>|<ML txid>|<sats>|<ts> signed
+    // Paid apps (Build App). The price stands in the manifest (`price: { sats }`); a purchase is APP_BUY|1|<appId>|<ML txid>|<sats>|<ts>[|<rate>] signed
     // by the buyer, and the same transaction pays the author at least the price of the manifest it names. Bought once, all later versions are
     // included. This is a door, not a lock: the code of an app is public on the chain. The shell asks access() before it opens an app.
     const BUYS = 'bc_v3_app_buys', TRIAL_MS = 5 * 60000;
-    // The least a purchase must have paid under a manifest: { sats, cents, trial } or plain sats. For a price in cents the rate of that day is not
-    // on record, so it is 100 sats per cent, the lowest rate quote() accepts: somebody who paid honestly is never asked again.
-    const _least = t => typeof t === 'number' ? t : t?.cents ? t.cents * 100 : t?.sats || 0;
+    // The least a purchase must have paid under a manifest: { sats, cents, trial } or plain sats. A price in cents is counted by the rate the
+    // purchase names: the price oracle signed it, and it must be from the days of the payment (pay-core.js appBuyLeast). 0 = it proves nothing.
+    const _payCore = async () => { if (!window.bc_pay) await bc.loadModule?.('pay-core'); if (!window.BitClawOracleRabin) await bc.loadModule?.('oracle-rabin'); if (!window.bc_pay) throw new Error('the page is still loading, try again in a second'); return window.bc_pay; };
+    const _least = async (t, rate, height) => {
+      if (!t?.cents) return typeof t === 'number' ? t : t?.sats || 0;
+      const P = await _payCore(), q = P.decodeQuote(rate); if (q) await bc.pay.verifyQuote(q);
+      return P.appBuyLeast(t.cents, q, height > 0 ? await bc.spv.blockTime(height) : Date.now() / 1000) || 0;
+    };
+    const _rateAge = record => { const at = Number(String(record || '').split('|')[6]?.split('.')[1]); return at > 0 ? Date.now() / 1000 - at : Infinity; };   // seconds
+    // What it costs now → { sats, rate }; rate: the signed rate as a field of the record, '' when nobody signed it just now.
+    const _price = async t => {
+      if (!t?.cents) return { sats: typeof t === 'number' ? t : t?.sats || 0, rate: '' };
+      const P = await _payCore(), { sats, quote } = await bc.pay.priceOf({ ccy: 'USD', priceMinor: t.cents }), per = sats / t.cents;
+      if (!(per >= 100 && per <= 1e6)) throw new Error('the exchange rate looks wrong, try again later'); return { sats: Math.ceil(sats), rate: quote?.verified ? P.encodeQuote(quote) : '' };
+    };
     const _buys = () => { try { return JSON.parse(localStorage.getItem(BUYS) || '{}') || {}; } catch { return {}; } };
     const _owners = new Map();
     // The certificate of an app (nft-core.js), followed through its own transactions. `hint`: the transactions somebody says moved it; one that
@@ -11849,12 +11862,9 @@ if (!bc.lightIndex) bc.lightIndex = (() => {
         const cents = whole(p.cents, 1, 10000), sats = cents ? 0 : this.price(m); return cents || sats ? { sats, cents, trial: whole(p.trial, 30, 3600) } : null;
       },
       // What it costs now, in sats.
-      async quote(t) {
-        if (!t?.cents) return _least(t);
-        if (!window.bc_pay) { await bc.loadModule?.('pay-core'); await bc.loadModule?.('oracle-rabin'); }
-        const { sats } = await bc.pay.priceOf({ ccy: 'USD', priceMinor: t.cents }), rate = sats / t.cents;
-        if (!(rate >= 100 && rate <= 1e6)) throw new Error('the exchange rate looks wrong, try again later'); return Math.ceil(sats);
-      },
+      async quote(t) { return (await _price(t)).sats; },
+      // Why a purchase that waited in the Outbox must not be sent any more, '' = it may: one paid at a rate of other days would not count.
+      stale: d => { const age = String(d?.record || '').startsWith('APP_BUY|') ? _rateAge(d.record) : Infinity; return age > 86400 && age < Infinity ? 'The price of this purchase was worked out more than a day ago. Nothing was paid. Open the app and press the button again.' : ''; },
       // The free seconds of an app that opens at once: how many are left, and some more used.
       left(appId, t) { return Math.max(0, (t?.trial || 0) - (Number(_buys()[appId]?.used) || 0)); },
       spend(appId, sec) { _setBuy(appId, { used: Math.round(((Number(_buys()[appId]?.used) || 0) + sec) * 10) / 10 }); },
@@ -11915,7 +11925,7 @@ if (!bc.lightIndex) bc.lightIndex = (() => {
             try {
               const b = await read(r.tx_hash || r.txid); if (!b.rec.startsWith(prefix) || await b.signer() !== me) continue;
               const ml = b.rec.split('|')[3], m = ml === mlTxid ? null : await read(ml), f = m?.rec.split('|');
-              let asked = _least(price); if (m) { try { asked = f[0] === 'ML' && f[1] === appId && owners.includes(await m.signer()) ? _least(this.terms(JSON.parse(f.slice(4).join('|')))) : 0; } catch (e) { if (!(e instanceof SyntaxError)) throw e; asked = 0; } }
+              const due = t => _least(t, b.rec.split('|')[6], r.height); let asked; if (!m) asked = await due(price); else { try { asked = f[0] === 'ML' && f[1] === appId && owners.includes(await m.signer()) ? await due(this.terms(JSON.parse(f.slice(4).join('|')))) : 0; } catch (e) { if (!(e instanceof SyntaxError)) throw e; asked = 0; } }
               if (asked > 0 && owners.some(a => b.outs.reduce((n, o) => n + (o.address === a ? Number(o.satoshis) : 0), 0) >= asked)) return yes();
             } catch { unread++; }
           }
@@ -11925,10 +11935,12 @@ if (!bc.lightIndex) bc.lightIndex = (() => {
       },
       async buy({ appId, mlTxid, price, author, name }) {
         const me = bc.wallet?.getAddress?.(); if (!me) throw new Error('Connect a wallet first.');
-        const waiting = (await bc.outbox.list()).filter(d => !d.txid && d.status !== 'rejected' && String(d.record || '').startsWith(`APP_BUY|1|${appId}|`)), sats = await this.quote(price);
+        const waiting = (await bc.outbox.list()).filter(d => !d.txid && d.status !== 'rejected' && String(d.record || '').startsWith(`APP_BUY|1|${appId}|`)); let { sats, rate } = await _price(price);
+        // Without a signed rate the payment would not count as a purchase later, so nothing is paid.
+        if (price?.cents && !rate) { await bc.pay.quote({ force: true }); ({ sats, rate } = await _price(price)); if (!rate) throw new Error('The exchange rate could not be confirmed just now. Nothing was paid, try again in a minute.'); }
         // One purchase waits at a time. One made for another price, another version or an earlier owner is replaced: the button that asked for it named today's.
-        for (const d of waiting) { const to = d.meta?.escrowOutput || {}; if (d.status === 'broadcasting' || (to.address === author && String(d.record).split('|')[3] === mlTxid && Math.abs(to.satoshis - sats) <= sats / 10)) return d; await bc.outbox.remove(d.id); }
-        const draft = await bc.outbox.addDraft({ label: `Buy the app “${String(name || appId).slice(0, 50)}”: ${sats} sats to its owner`, type: 'tx', record: `APP_BUY|1|${appId}|${mlTxid}|${sats}|${Math.floor(Date.now() / 1000)}`,
+        for (const d of waiting) { const to = d.meta?.escrowOutput || {}; if (d.status === 'broadcasting' || (to.address === author && String(d.record).split('|')[3] === mlTxid && Math.abs(to.satoshis - sats) <= sats / 10 && (!price?.cents || _rateAge(d.record) < 43200))) return d; await bc.outbox.remove(d.id); }
+        const draft = await bc.outbox.addDraft({ label: `Buy the app “${String(name || appId).slice(0, 50)}”: ${sats} sats to its owner`, type: 'tx', record: `APP_BUY|1|${appId}|${mlTxid}|${sats}|${Math.floor(Date.now() / 1000)}${rate ? '|' + rate : ''}`,
           anchors: ['#appbuy_' + appId, `#appbuy_${appId}_${me}`], source: 'v3-build-app', step: 'app:buy', meta: { appId, agentHold: true, escrowOutput: { address: author, satoshis: sats } } });
         window.dispatchEvent(new CustomEvent('bc:outbox:updated')); return draft;
       },

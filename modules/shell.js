@@ -8412,6 +8412,7 @@ ${foot}
         setBtnState('❌ This step references the txid of an earlier bundle step that hasn\'t been broadcast yet. Broadcast that step first.', 'var(--c-red)');
         return;
       }
+      const _oldPrice = bc.appStore?.stale?.(draft); if (_oldPrice) { setBtnState('❌ ' + _oldPrice, 'var(--c-red)'); return; }   // a purchase of an app, priced days ago
       if (draft.plannedActionKind === 'tamagotchi_contract_action' || draft.plannedActionKind === 'tamagotchi_mint') {
         if (bc.wallet.mode !== 'wif' || !wif) {
           setBtnState('❌ Tamagotchi contract actions require WIF mode.', 'var(--c-red)');

@@ -181,6 +181,25 @@
     return Number.isFinite(age) && age >= -60 && age <= maxAgeSec;
   }
 
+  /**
+   * The least an outside app priced at `cents` had to be paid, by the rate its
+   * purchase names (APP_BUY field 6, encodeQuote). `quote`: decodeQuote() of
+   * it, `verified` set by the caller; `seenAtSec`: the time of the block the
+   * payment is in, or now while it is in none. null = it proves no purchase.
+   * The rate must be signed and from the two days before the payment: the draft
+   * waits in the Outbox (at most a day, core.js bc.appStore.stale) and then for
+   * its block, whose clock may be a little slow. Purchases without a rate were
+   * made until 2027-01-08, when a cent was about 72,000 sats.
+   */
+  const APP_RATE_AGE_SEC = 2 * 86400, APP_CLOCK_SEC = 2 * 3600, APP_NO_RATE_UNTIL = 1799366400, APP_NO_RATE_SATS = 50000;
+  function appBuyLeast(cents, quote, seenAtSec) {
+    const c = Number(cents), at = Number(seenAtSec);
+    if (!isInt(c) || c <= 0 || !(at > 0)) return null;
+    if (!quote) return at <= APP_NO_RATE_UNTIL ? c * APP_NO_RATE_SATS : null;
+    if (!quoteUsableAt(quote, at + APP_CLOCK_SEC, APP_RATE_AGE_SEC + APP_CLOCK_SEC)) return null;
+    return requiredSats({ ccy: 'USD', priceMinor: c }, quote.satsPerUsd);
+  }
+
   // ── Records ───────────────────────────────────────────────────────────────
 
   const hexOf = (s) => {
@@ -567,7 +586,7 @@
     VERSION, CCY, DEFAULT_TOL_BPS, QUOTE_MAX_AGE_SEC, SEQ_FINAL, ORACLE_PRICE_PUBN, BRC29_PROTOCOL, X402,
     isTxid, hexOf, textOf,
     satsFor, minorFor, requiredSats, formatPrice,
-    quoteFromOracle, quoteFromUsd, quoteFresh, encodeQuote, decodeQuote, quoteUsableAt,
+    quoteFromOracle, quoteFromUsd, quoteFresh, encodeQuote, decodeQuote, quoteUsableAt, appBuyLeast,
     parseBookList, buildBookList, newOrderId, buildBuyRecord, parseBuyRecord,
     commitBuyRecord, buildBuyCommitment, openBuyCommitment, buildTopupRecord, parseTopupRecord,
     isFinal, checkPayment, opReturnText, exposureAllows,
