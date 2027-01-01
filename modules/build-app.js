@@ -124,6 +124,8 @@ Always on. Reads go through the page and return promises:
       // An error means the chain did not answer, not that there is nothing.
     v2data.fetchTx(txid)
     v2data.fetchTxHex(txid)               // as hex, or null: how to read an NFT's file back
+      // Big pictures and sound can live in transactions of their own, up to 400 KB each: read them with
+      // this, a few at a time. "Keep it" puts the big ones your app has read into the saved copy.
     data.fetch(kind)                      // a ready list of the site, or null
       // kinds: 'apps', 'profiles', 'market', 'taskboard', 'social', 'agents', 'dns', 'ordinals',
       // 'nft', 'datamarket', 'contracts', 'workflows', 'games'. The shape differs by kind.
@@ -149,7 +151,7 @@ Writing. Nothing is sent until the person approves it in the Outbox, and your co
 
 A secret in a link. 1bitclaw.com/d/<name>/42#<key> gives ctx.params = ['42'] and ctx.hash = '<key>' (letters, digits, . _ ~ -, up to 300). Browsers do not send what follows # to a server, so a key for encrypted records can travel in it. crypto.subtle works in the frame.
 
-Limit on reads: 30 at once, then about 4 a second. Over it you get an error "Rate limit exceeded": wait and try again.
+Limit on reads: 30 at once, then about 4 a second; fetchTxHex has its own count, 100 at once. Over it you get an error "Rate limit exceeded": wait and try again.
 
 Permissions. Without the permission in the manifest, store, nft, pay and saveFile answer with an error; ws and navigate do nothing.
 

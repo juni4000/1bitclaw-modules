@@ -2884,7 +2884,7 @@
   function _takeReadToken(meta) {
     const now = Date.now();
     const refill = Math.floor((now - meta.lastRefill) / _READ_RATE_REFILL_MS);
-    if (refill > 0) { meta.tokens = Math.min(_READ_RATE_CAP, meta.tokens + refill); meta.lastRefill = now; }
+    if (refill > 0) { meta.tokens = Math.min(meta.cap || _READ_RATE_CAP, meta.tokens + refill); meta.lastRefill = now; }
     if (meta.tokens <= 0) return false;
     meta.tokens--;
     return true;
@@ -3818,22 +3818,31 @@
     b('⛶', 'Full screen', () => _appWindow(!document.querySelector('.v3-app-full'), true)).setAttribute('data-full', ''); _homeScreen(app);
     if (new URLSearchParams(location.search).get('w') === '1') _appWindow(true);
   }
+  // An app may keep its pictures and sound in transactions of their own and read them with fetchTxHex. The copy a person keeps takes along the big ones it has read.
+  const _appFiles = new Map(), APP_FILES_MAX = 120e6;
+  function _noteAppFile(appId, txid, size) { if (!_appFiles.has(appId)) _appFiles.set(appId, new Map()); const m = _appFiles.get(appId); let sum = size; for (const n of m.values()) sum += n; if (sum <= APP_FILES_MAX) m.set(String(txid), size); }
+  const _hexToB64 = h => { let s = ''; for (let i = 0; i < h.length; i += 24000) s += btoa(h.slice(i, i + 24000).replace(/../g, x => String.fromCharCode(parseInt(x, 16)))); return s; };   // 24000 hex signs = 12000 bytes, a multiple of three: the pieces join into one base64
+  async function _packAppFiles(appId, step) { const ids = [..._appFiles.get(appId)?.keys() || []], out = []; for (const id of ids) { let hex = null; for (let i = 0; i < 4 && !hex; i++) { hex = await bc.v2data.fetchTxHex(id).catch(() => null); if (!hex) await new Promise(r => setTimeout(r, 900 * (i + 1))); } if (!hex) throw new Error('a part of the app could not be read just now, try again in a minute'); out.push([id, _hexToB64(hex)]); step(out.length / ids.length); } return out; }
   // Both the button in that line and saveFile({ self: true }) end here: the shell's own question, then a file on a computer or the way to the home screen on a phone.
   async function _keepApp(app, code, price, about) {
     if (price && !(await bc.appStore.access({ appId: app.appId, mlTxid: about.mlTxid, price }))?.ok) { about.ask?.(); throw new Error('Unlock the app first'); }
+    let big = 0; for (const n of _appFiles.get(app.appId)?.values() || []) big += n;
     document.getElementById('v3-keep')?.remove(); const d = document.createElement('div'), touch = matchMedia('(pointer: coarse)').matches, ios = /iP(hone|ad|od)/.test(navigator.userAgent) || (/Mac/.test(navigator.userAgent) && navigator.maxTouchPoints > 1); d.id = 'v3-keep'; d.setAttribute('role', 'dialog'); d.setAttribute('aria-modal', 'true');
     d.style.cssText = 'position:fixed;inset:0;z-index:100001;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.55);padding:16px';
-    d.innerHTML = `<div style="max-width:380px;background:var(--c-surface,#161b22);color:var(--c-text,#e6edf3);border:1px solid var(--c-border2,#30363d);border-radius:12px;padding:20px;font-size:15px;line-height:1.5"><b data-n style="font-size:17px"></b><p style="margin:8px 0 16px">${!touch ? 'One file. It opens in the browser with a double click and needs neither this site nor the internet. Keep it on the desktop or anywhere you like.' : ios ? 'Press Share at the edge of the browser, then “Add to Home Screen”. The icon opens this app. The home screen has a memory of its own: connect your wallet there once.' : 'Open the menu of the browser (⋮), then “Add to Home screen”. The icon opens this app.'}</p><div style="display:flex;gap:8px;justify-content:flex-end">${touch ? '' : '<button data-x style="background:transparent;border:1px solid var(--c-border2,#30363d);color:inherit;border-radius:8px;padding:10px 16px;min-height:44px;cursor:pointer">Not now</button>'}<button data-y style="background:var(--c-accent,#f7931a);color:#000;font-weight:700;border:none;border-radius:8px;padding:10px 20px;min-height:44px;cursor:pointer">${touch ? 'OK' : 'Save the file'}</button></div></div>`;
+    d.innerHTML = `<div style="max-width:380px;background:var(--c-surface,#161b22);color:var(--c-text,#e6edf3);border:1px solid var(--c-border2,#30363d);border-radius:12px;padding:20px;font-size:15px;line-height:1.5"><b data-n style="font-size:17px"></b><p style="margin:8px 0 16px">${!touch ? 'One file' + (big > 1e6 ? `, about ${Math.round(big * 4 / 3 / 1e6)} MB` : '') + '. It opens in the browser with a double click and needs neither this site nor the internet. Keep it on the desktop or anywhere you like.' : ios ? 'Press Share at the edge of the browser, then “Add to Home Screen”. The icon opens this app. The home screen has a memory of its own: connect your wallet there once.' : 'Open the menu of the browser (⋮), then “Add to Home screen”. The icon opens this app.'}</p><div style="display:flex;gap:8px;justify-content:flex-end">${touch ? '' : '<button data-x style="background:transparent;border:1px solid var(--c-border2,#30363d);color:inherit;border-radius:8px;padding:10px 16px;min-height:44px;cursor:pointer">Not now</button>'}<button data-y style="background:var(--c-accent,#f7931a);color:#000;font-weight:700;border:none;border-radius:8px;padding:10px 20px;min-height:44px;cursor:pointer">${touch ? 'OK' : 'Save the file'}</button></div></div>`;
     d.querySelector('[data-n]').textContent = touch ? app.name + ' on the home screen' : 'Keep ' + app.name + ' on this computer'; document.body.appendChild(d); d.querySelector('[data-y]').focus();
     return new Promise(done => {
       const end = ok => { d.remove(); removeEventListener('keydown', key); done(ok); }, key = e => { if (e.key === 'Escape') end(false); }; addEventListener('keydown', key); d.onclick = e => { if (e.target === d) end(false); }; const x = d.querySelector('[data-x]'); if (x) x.onclick = () => end(false);
-      d.querySelector('[data-y]').onclick = () => { if (!touch) _saveBlob(_fileName(app.name) + '.html', new Blob([_appFile(app, code)], { type: 'text/html' })); end(true); };
+      const y = d.querySelector('[data-y]'); y.onclick = async () => {
+        if (touch) return end(true); let files = []; if (big) { y.disabled = true; try { files = await _packAppFiles(app.appId, k => { y.textContent = `Putting it together, ${Math.round(k * 100)}%`; }); } catch (e) { y.disabled = false; y.textContent = 'Try again'; d.querySelector('p').textContent = 'It was not saved: ' + (e?.message || e); return; } if (!d.isConnected) return; }
+        _saveBlob(_fileName(app.name) + '.html', new Blob([_appFile(app, code, files)], { type: 'text/html' })); end(true);
+      };
     });
   }
   const _fileName = s => String(s || '').normalize('NFC').replace(/[^\p{L}\p{N} _-]+/gu, ' ').replace(/\s+/g, ' ').trim().slice(0, 60) || 'file';
   function _saveBlob(name, blob) { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 20000); }
   // The app as one page that needs neither the site nor the internet: the author's code and a small host with the same ctx. What needs the site says so.
-  function _appFile(app, code) {
+  function _appFile(app, code, files = []) {
     const host = `(function () {
       var P = ${_escapeForInlineScript('bcapp_' + app.appId + '_')}, no = function () { return Promise.reject(new Error('This saved copy works without the site. Open the app on 1bitclaw.com for that.')); }, all = function (names) { var o = {}; names.forEach(function (n) { o[n] = no; }); return o; };
       var get = function (k) { try { return localStorage.getItem(P + k); } catch (e) { return null; } }, set = function (k, v) { try { localStorage.setItem(P + k, v); return Promise.resolve(true); } catch (e) { return Promise.reject(e); } };
@@ -3843,10 +3852,12 @@
         outbox: { addDraft: function () {} }, nft: all(['mint', 'status', 'fee']), pay: all(['request', 'status']), ws: { available: false, watchAnchor: function () {}, unwatchAnchor: function () {} }, trial: { onEnding: function () { return function () {}; } },
         store: { get: function (k) { return Promise.resolve(get(k)); }, set: function (k, v) { return set(k, String(v)); }, getJSON: function (k, f) { var v = get(k); try { return Promise.resolve(v == null ? (f === undefined ? null : f) : JSON.parse(v)); } catch (e) { return Promise.resolve(f); } }, setJSON: function (k, v) { return set(k, JSON.stringify(v)); }, remove: function (k) { try { localStorage.removeItem(P + k); } catch (e) {} return Promise.resolve(true); } },
         saveFile: function (p) { if (!p || p.self) return Promise.reject(new Error('It is saved already.')); var b = p.blob || new Blob([Uint8Array.from(atob(p.dataB64), function (c) { return c.charCodeAt(0); })], { type: p.type }), a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = p.name; a.click(); return Promise.resolve(true); } } };
+      // the records the app came with are in this file; one it had not read yet is asked from the chain
+      ctx.bitclaw.v2data.fetchTxHex = function (id) { if (!/^[0-9a-f]{64}$/.test(id)) return Promise.resolve(null); var e = document.getElementById('tx-' + id); if (e) { var b = atob(e.textContent), h = '', i; for (i = 0; i < b.length; i++) h += (b.charCodeAt(i) + 256).toString(16).slice(1); return Promise.resolve(h); } return fetch('https://api.whatsonchain.com/v1/bsv/main/tx/' + id + '/hex').then(function (r) { return r.ok ? r.text() : null; }).then(function (t) { return t && /^[0-9a-f]+$/i.test(t.trim()) ? t.trim().toLowerCase() : null; }); };
       try { (0, eval)(JSON.parse(document.getElementById('app-code').textContent)); var m = window.BitClawV2Modules || {}, n = Object.keys(m), mod = m[ctx.bitclaw._appId] || m.main || m[n[0]]; Promise.resolve(mod.mount(document.getElementById('app-root'), ctx)).catch(function (e) { console.error(e); }); } catch (e) { document.getElementById('app-root').textContent = 'The app did not start: ' + (e && e.message || e); }
     })();`;
     const name = _escHtml(app.name), color = app.color || '#16324f', svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><rect width="100" height="100" rx="22" fill="${color}"/><text x="50" y="70" font-size="58" text-anchor="middle">${_escHtml(app.icon || '📦')}</text></svg>`;
-    return `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>${name}</title><link rel="icon" href="data:image/svg+xml,${encodeURIComponent(svg)}"><style>html,body{margin:0;padding:0;height:100%;background:#0b0f17;color:#e2e8f0;font-family:sans-serif}</style></head><body><div id="app-root" style="height:100%;width:100%"></div><script id="app-code" type="application/json">${_escapeForInlineScript(code)}</script><script>${host}</script></body></html>`;
+    return `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>${name}</title><link rel="icon" href="data:image/svg+xml,${encodeURIComponent(svg)}"><style>html,body{margin:0;padding:0;height:100%;background:#0b0f17;color:#e2e8f0;font-family:sans-serif}</style></head><body><div id="app-root" style="height:100%;width:100%"></div><script id="app-code" type="application/json">${_escapeForInlineScript(code)}</script>${files.map(([id, b]) => /^[0-9a-f]{64}$/.test(id) ? `<script type="text/plain" id="tx-${id}">${b}</script>` : '').join('')}<script>${host}</script></body></html>`;
   }
   // What an app may hand to the person as a file: pictures, sound, video, text. Never a page or a program; the ending follows the type.
   const BC_SAVE_TYPES = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp', 'image/gif': 'gif', 'audio/wav': 'wav', 'audio/mpeg': 'mp3', 'audio/ogg': 'ogg', 'audio/midi': 'mid', 'video/webm': 'webm', 'video/mp4': 'mp4', 'text/plain': 'txt', 'text/csv': 'csv', 'application/json': 'json' }, BC_SAVE_MAX = 40 * 1024 * 1024, BC_SAVE_BLOB = 1024 * 1024 * 1024;
@@ -11202,7 +11213,8 @@ ${foot}
     if (msg.type === 'BC_READ_REQUEST') {
       const { id, method } = msg;
       const args = Array.isArray(msg.args) ? msg.args : [];
-      if (isSandboxed && !_takeReadToken(_frameMeta)) {
+      // raw transactions never change and are kept by our proxy and by the browser, and an app may have its pictures there: they have a count of their own
+      if (isSandboxed && !_takeReadToken(method === 'v2data.fetchTxHex' ? (_frameMeta.files ||= { tokens: 100, cap: 100, lastRefill: Date.now() }) : _frameMeta)) {
         evt?.source?.postMessage?.({ type: 'BC_READ_RESPONSE', id, error: 'Rate limit exceeded — too many read requests, slow down' }, _replyTarget);
         return;
       }
@@ -11212,7 +11224,7 @@ ${foot}
         return;
       }
       Promise.resolve().then(() => fn(args, _trustedAppId))
-        .then((result) => { evt?.source?.postMessage?.({ type: 'BC_READ_RESPONSE', id, result }, _replyTarget); })
+        .then((result) => { if (isSandboxed && method === 'v2data.fetchTxHex' && typeof result === 'string' && result.length >= 100000) _noteAppFile(_trustedAppId, args[0], result.length / 2); evt?.source?.postMessage?.({ type: 'BC_READ_RESPONSE', id, result }, _replyTarget); })
         .catch((e) => { evt?.source?.postMessage?.({ type: 'BC_READ_RESPONSE', id, error: e?.message || String(e) }, _replyTarget); });
       return;
     }
