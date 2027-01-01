@@ -10083,7 +10083,7 @@ ${foot}
         // Greedy multi-UTXO funding (2026-07-20): was fetchUtxos(me)[0]-only,
         // so a wallet whose largest coin was small threw a false "Low funds"
         // even with plenty of sats spread across several coins.
-        const funds = await bc.bsv.fetchUtxos(me);
+        const funds = (await bc.bsv.fetchUtxos(me)).filter(u => Number(u.satoshis) > 1); // 1-sat coins may be NFTs, never money
         const recHex = _hex(item.record);
         const liveSats = coins.reduce((s, c) => s + c.satoshis, 0);
         const fundingUtxos = [];

@@ -7878,6 +7878,10 @@
     // bytes / Sha256 / Ripemd160 / PubKey / Addr / etc. — hex-encoded string
     addHexPush(unlock, String(value ?? ''));
   }
+  // The coins of a wallet that may pay for things. One of a single satoshi can be an NFT, a token or the certificate of an app: never money.
+  async function walletCoins(bc, address) {
+    return ((await bc.bsv?.fetchUtxos?.(address)) || []).filter(u => Number(u.satoshis) > 1);
+  }
   function pickFundingUtxo(candidates, minimum = 0) {
     const sorted = [...(candidates || [])].sort((a, b) => Number(b.satoshis || 0) - Number(a.satoshis || 0));
     return sorted.find(u => Number(u.satoshis || 0) >= Number(minimum || 0)) || sorted[0] || null;
@@ -7913,7 +7917,7 @@
   // carry just 1 sat. `excludeOutpoints` is an array of "txid:vout" strings to skip.
   async function pickExtraFundingUtxo(bc, address, excludeOutpoints, minimum) {
     const excl = new Set((excludeOutpoints || []).map(s => String(s).toLowerCase()));
-    const utxos = (await bc.bsv?.fetchUtxos?.(address)) || [];
+    const utxos = await walletCoins(bc, address);
     const candidates = utxos.filter(u => !excl.has(`${String(u.txid).toLowerCase()}:${Number(u.vout)}`));
     // The pinned oracle/companion slot stays untouched; only this trailing
     // wallet-funding coin may be a freshly consolidated one.
@@ -9509,7 +9513,7 @@
     const nextLockingHex = ctx.adapter.updateState?.(ctx.lockingScriptHex, { currentOwner: newOwnerHex });
     if (!nextLockingHex) throw new Error('adapter.updateState() unavailable.');
 
-    const feeUtxos = (await bc.bsv?.fetchUtxos?.(address) || []).filter(u => !(u.txid === ctx.instanceTxid && Number(u.vout) === ctx.instanceVout));
+    const feeUtxos = (await walletCoins(bc, address)).filter(u => !(u.txid === ctx.instanceTxid && Number(u.vout) === ctx.instanceVout));
     const feeFunding = await pickFundingUtxoOrConsolidate(bc, address, feeUtxos, 700, [`${ctx.instanceTxid}:${ctx.instanceVout}`]);
     if (!feeFunding) throw new Error('No spare funding UTXO available for the mining fee.');
 
@@ -9582,7 +9586,7 @@
     const payoutPkhHex = pkhFromAddress(payoutAddr);
     if (!payoutPkhHex) throw new Error('TimedCommit co-sign request: could not resolve payoutAddress to a PKH.');
 
-    const feeUtxos = (await bc.bsv?.fetchUtxos?.(address) || []).filter(u => !(u.txid === ctx.instanceTxid && Number(u.vout) === ctx.instanceVout));
+    const feeUtxos = (await walletCoins(bc, address)).filter(u => !(u.txid === ctx.instanceTxid && Number(u.vout) === ctx.instanceVout));
     const feeFunding = await pickFundingUtxoOrConsolidate(bc, address, feeUtxos, 700, [`${ctx.instanceTxid}:${ctx.instanceVout}`]);
     if (!feeFunding) throw new Error('No spare funding UTXO available for the mining fee.');
 
@@ -9655,7 +9659,7 @@
 
     let fundingInputs = [];
     if (isRefund) {
-      const feeUtxos = (await bc.bsv?.fetchUtxos?.(address) || []).filter(u => !(u.txid === ctx.instanceTxid && Number(u.vout) === ctx.instanceVout));
+      const feeUtxos = (await walletCoins(bc, address)).filter(u => !(u.txid === ctx.instanceTxid && Number(u.vout) === ctx.instanceVout));
       const feeFunding = await pickFundingUtxoOrConsolidate(bc, address, feeUtxos, 700, [`${ctx.instanceTxid}:${ctx.instanceVout}`]);
       if (!feeFunding) throw new Error('No spare funding UTXO available for the mining fee.');
       fundingInputs = [{ txid: feeFunding.txid, vout: feeFunding.vout, satoshis: feeFunding.satoshis, scriptHex: p2pkhScriptHexFromPubKey(myPub) }];
@@ -9732,7 +9736,7 @@
   // (hashPrevouts), so both are pinned into the payload and replayed verbatim at
   // broadcast time.
   async function dryBuildCosignPayoutShape(bc, bsvLib, ctx, myPub, address, payoutPkhHex) {
-    const feeUtxos = (await bc.bsv?.fetchUtxos?.(address) || []).filter(u => !(u.txid === ctx.instanceTxid && Number(u.vout) === ctx.instanceVout));
+    const feeUtxos = (await walletCoins(bc, address)).filter(u => !(u.txid === ctx.instanceTxid && Number(u.vout) === ctx.instanceVout));
     const feeFunding = await pickFundingUtxoOrConsolidate(bc, address, feeUtxos, 700, [`${ctx.instanceTxid}:${ctx.instanceVout}`]);
     if (!feeFunding) throw new Error('No spare funding UTXO available for the mining fee.');
     const dryTx = new bsvLib.Transaction();
@@ -9918,7 +9922,7 @@
 
     // Mirror the executor branch exactly: first non-instance UTXO, defendant payout
     // + change via the same queue/fee parameters (feeRate 0.1, baseFee 500).
-    const ccFundingUtxos = (await bc.bsv?.fetchUtxos?.(address)) || [];
+    const ccFundingUtxos = await walletCoins(bc, address);
     const feeFunding = ccFundingUtxos.find(u => !(u.txid === ctx.instanceTxid && Number(u.vout) === ctx.instanceVout));
     if (!feeFunding) throw new Error('No funding UTXO available for fees.');
     const dryTx = new bsvLib.Transaction();
@@ -10014,7 +10018,7 @@
     }
     const secondaryAmount = balance - primaryAmount;
 
-    const fundingUtxos = (await bc.bsv?.fetchUtxos?.(address)) || [];
+    const fundingUtxos = await walletCoins(bc, address);
     const feeFunding = fundingUtxos.find(u => !(u.txid === ctx.instanceTxid && Number(u.vout) === ctx.instanceVout));
     if (!feeFunding) throw new Error('No funding UTXO available for fees.');
     const dryTx = new bsvLib.Transaction();
@@ -10146,7 +10150,7 @@
     const outSum = (plan.outputs || []).reduce((a, o) => a + Number(o.sats || 0), 0);
     const minimum = Math.max(0, outSum - Number(ctx.contractSatoshis)) + 1500;
     const exclude = [`${ctx.instanceTxid}:${ctx.instanceVout}`];
-    const utxos = ((await bc.bsv?.fetchUtxos?.(address)) || []).filter(u => !(u.txid === ctx.instanceTxid && Number(u.vout) === Number(ctx.instanceVout)));
+    const utxos = (await walletCoins(bc, address)).filter(u => !(u.txid === ctx.instanceTxid && Number(u.vout) === Number(ctx.instanceVout)));
     const funding = await pickFundingUtxoOrConsolidate(bc, address, utxos, minimum, exclude);
     if (!funding || Number(funding.satoshis) < minimum) throw new Error(`F2 spend needs a wallet coin of at least ${minimum} sat (outputs + fee)`);
     const contractInfo = { txid: ctx.instanceTxid, vout: Number(ctx.instanceVout), lockHex, sats: Number(ctx.contractSatoshis), codeHex: adapter.TEMPLATE_HEX,
@@ -10221,7 +10225,7 @@
       if (bobSats !== prevoutBobAmount) throw new Error(`OrdinalSwap.swap: Bob's UTXO now holds ${bobSats} sats, contract expects exactly ${prevoutBobAmount} — amount changed since deploy, swap would fail on-chain.`);
       if (cleanHex(bobScriptHex) !== cleanHex(p2pkhScriptHexFromPkh(myPkh))) throw new Error('OrdinalSwap.swap: current wallet does not control Bob\'s committed UTXO (script mismatch).');
 
-      const feeUtxos = (await bc.bsv?.fetchUtxos?.(address) || []).filter(u =>
+      const feeUtxos = (await walletCoins(bc, address)).filter(u =>
         !(u.txid === bobTxid && Number(u.vout) === bobVout) && !(u.txid === ctx.instanceTxid && Number(u.vout) === ctx.instanceVout));
       const feeFunding = await pickFundingUtxoOrConsolidate(bc, address, feeUtxos, 700,
         [`${bobTxid}:${bobVout}`, `${ctx.instanceTxid}:${ctx.instanceVout}`]);
@@ -10314,7 +10318,7 @@
         ? { txid: draft.params.feeTxid, vout: Number(draft.params.feeVout), satoshis: Number(draft.params.feeSats) }
         : null;
       const feeFundingT = pinnedFee || await pickFundingUtxoOrConsolidate(bc, address,
-        (await bc.bsv?.fetchUtxos?.(address) || []).filter(u => !(u.txid === ctx.instanceTxid && Number(u.vout) === ctx.instanceVout)),
+        (await walletCoins(bc, address)).filter(u => !(u.txid === ctx.instanceTxid && Number(u.vout) === ctx.instanceVout)),
         700, [`${ctx.instanceTxid}:${ctx.instanceVout}`]
       );
       if (!feeFundingT) throw new Error('PermissionedOrdinal.transfer: no spare funding UTXO available for the mining fee.');
@@ -10393,7 +10397,7 @@
       const ordSats = resolveOutputSatoshis(ordOut);
       if (cleanHex(ordScriptHex) !== cleanHex(p2pkhScriptHexFromPkh(myPkh))) throw new Error('OrdinalAuction.close: the auctioneer wallet does not currently control the committed ordinal UTXO — it must still sit, unspent, at its original address.');
 
-      const feeUtxos = (await bc.bsv?.fetchUtxos?.(address) || []).filter(u =>
+      const feeUtxos = (await walletCoins(bc, address)).filter(u =>
         !(u.txid === ordTxid && Number(u.vout) === ordVout) && !(u.txid === ctx.instanceTxid && Number(u.vout) === ctx.instanceVout));
       const feeFunding = await pickFundingUtxoOrConsolidate(bc, address, feeUtxos, 700,
         [`${ordTxid}:${ordVout}`, `${ctx.instanceTxid}:${ctx.instanceVout}`]);
@@ -10496,7 +10500,7 @@
       const ordSuffix = ordScriptHex.slice(inscriptionPrefixLength(ordScriptHex));
       if (cleanHex(ordSuffix) !== cleanHex(p2pkhScriptHexFromPkh(myPkh))) throw new Error('BSV20Auction.close: the auctioneer wallet does not currently control the committed token UTXO — it must still sit, unspent, at its original address.');
 
-      const feeUtxos = (await bc.bsv?.fetchUtxos?.(address) || []).filter(u =>
+      const feeUtxos = (await walletCoins(bc, address)).filter(u =>
         !(u.txid === ordTxid && Number(u.vout) === ordVout) && !(u.txid === ctx.instanceTxid && Number(u.vout) === ctx.instanceVout));
       const feeFunding = await pickFundingUtxoOrConsolidate(bc, address, feeUtxos, 700,
         [`${ordTxid}:${ordVout}`, `${ctx.instanceTxid}:${ctx.instanceVout}`]);
@@ -10574,7 +10578,7 @@
         (playerAMove === 2n && playerBMove === 1n) ||
         (playerAMove === 1n && playerBMove === 0n)
       );
-      const fundingUtxos0 = (await bc.bsv?.fetchUtxos?.(address)) || [];
+      const fundingUtxos0 = await walletCoins(bc, address);
       const funding0 = fundingUtxos0.find(u => !(u.txid === ctx.instanceTxid && Number(u.vout) === ctx.instanceVout));
       if (!funding0) throw new Error('No funding UTXO available for fees');
       const tx0 = new bsvLib.Transaction();
@@ -10989,7 +10993,7 @@
 
       let oracleMsgHexA = '', oracleSigParamA = null, input1Sats = 0, input2Sats = 0;
       if (direction) {
-        const fundingCandidatesA = (await bc.bsv?.fetchUtxos?.(address) || [])
+        const fundingCandidatesA = (await walletCoins(bc, address))
           .filter(u => !(u.txid === ctx.instanceTxid && Number(u.vout) === ctx.instanceVout));
         const fundingA = await pickFundingUtxoOrConsolidate(bc, address, fundingCandidatesA,
           Number(amountIn) + 700, [`${ctx.instanceTxid}:${ctx.instanceVout}`]);
@@ -11100,7 +11104,7 @@
         output: { script: ctx.lockingScriptHex, satoshis: ctx.contractSatoshis },
       }));
       const feeFundingC = await pickFundingUtxoOrConsolidate(bc, address,
-        (await bc.bsv?.fetchUtxos?.(address) || []).filter(u => !(u.txid === ctx.instanceTxid && Number(u.vout) === ctx.instanceVout)),
+        (await walletCoins(bc, address)).filter(u => !(u.txid === ctx.instanceTxid && Number(u.vout) === ctx.instanceVout)),
         700, [`${ctx.instanceTxid}:${ctx.instanceVout}`]
       );
       if (!feeFundingC) throw new Error('Amm.close: no spare funding UTXO available for the mining fee.');
@@ -11157,7 +11161,7 @@
       if (newAmtLC <= 0n) throw new Error('Bsv20LendingPoolCollateral.increment requires params.newAmt > 0 (the new collateral total, in satoshis — also becomes the state coin value)');
       const nextLockingLC = ctx.adapter.updateState?.(ctx.lockingScriptHex, { amt: newAmtLC.toString() });
       if (!nextLockingLC) throw new Error('Bsv20LendingPoolCollateral.increment: adapter.updateState() failed');
-      const fundingUtxosLC = (await bc.bsv?.fetchUtxos?.(address)) || [];
+      const fundingUtxosLC = await walletCoins(bc, address);
       const fundingLC = fundingUtxosLC.find(u => !(u.txid === ctx.instanceTxid && Number(u.vout) === ctx.instanceVout));
       if (!fundingLC) throw new Error('No funding UTXO available for the collateral delta + fees');
       const p2pkhScriptLC = bsvLib.Script.buildPublicKeyHashOut(address);
@@ -11229,7 +11233,7 @@
       const currentCollHex = (ctx.state || {})[collName] || '';
       const currentValue = Number(ctx.contractSatoshis);
 
-      const cfFundingUtxos = (await bc.bsv?.fetchUtxos?.(address)) || [];
+      const cfFundingUtxos = await walletCoins(bc, address);
       const cfFunding = cfFundingUtxos.find(u => !(u.txid === ctx.instanceTxid && Number(u.vout) === ctx.instanceVout));
       if (!cfFunding) throw new Error('No funding UTXO available for fees');
 
@@ -11434,7 +11438,7 @@
       const nextLockingHex = ctx.adapter.updateState?.(ctx.lockingScriptHex, { voteCommits: nextVoteCommitsHex });
       if (!nextLockingHex) throw new Error('ConfidentialVoting.vote: adapter.updateState() failed');
 
-      const cvFundingUtxos = (await bc.bsv?.fetchUtxos?.(address)) || [];
+      const cvFundingUtxos = await walletCoins(bc, address);
       const cvFunding = cvFundingUtxos.find(u => !(u.txid === ctx.instanceTxid && Number(u.vout) === ctx.instanceVout));
       if (!cvFunding) throw new Error('No funding UTXO available for fees');
 
@@ -11530,7 +11534,7 @@
         return bytes.map(b => b.toString(16).padStart(2, '0')).join('');
       };
 
-      const saFundingUtxos = (await bc.bsv?.fetchUtxos?.(address)) || [];
+      const saFundingUtxos = await walletCoins(bc, address);
       const saFunding = saFundingUtxos.find(u => !(u.txid === ctx.instanceTxid && Number(u.vout) === ctx.instanceVout));
       if (!saFunding) throw new Error('No funding UTXO available for fees');
 
@@ -11895,7 +11899,7 @@
       const ccPinnedFunding = (draft?.params?.cosignFundingTxid && draft?.params?.cosignFundingVout != null && draft?.params?.cosignFundingSats != null)
         ? { txid: draft.params.cosignFundingTxid, vout: Number(draft.params.cosignFundingVout), satoshis: Number(draft.params.cosignFundingSats) }
         : null;
-      const ccFundingUtxos = ccPinnedFunding ? null : ((await bc.bsv?.fetchUtxos?.(address)) || []);
+      const ccFundingUtxos = ccPinnedFunding ? null : (await walletCoins(bc, address));
       const ccFunding = ccPinnedFunding || ccFundingUtxos.find(u => !(u.txid === ctx.instanceTxid && Number(u.vout) === ctx.instanceVout));
       if (!ccFunding) throw new Error('No funding UTXO available for fees');
 
@@ -12070,7 +12074,7 @@
       const msPinnedFunding = (draft?.params?.cosignFundingTxid && draft?.params?.cosignFundingVout != null && draft?.params?.cosignFundingSats != null)
         ? { txid: draft.params.cosignFundingTxid, vout: Number(draft.params.cosignFundingVout), satoshis: Number(draft.params.cosignFundingSats) }
         : null;
-      const msFundingUtxos = msPinnedFunding ? null : ((await bc.bsv?.fetchUtxos?.(address)) || []);
+      const msFundingUtxos = msPinnedFunding ? null : (await walletCoins(bc, address));
       const msFunding = msPinnedFunding || msFundingUtxos.find(u => !(u.txid === ctx.instanceTxid && Number(u.vout) === ctx.instanceVout));
       if (!msFunding) throw new Error('No funding UTXO available for fees');
 
@@ -12212,7 +12216,7 @@
       const sigRHex = encodeScryptIntBig(BigInt(oracleEcdsaSig.r.toString()));
       const sigSHex = encodeScryptIntBig(BigInt(oracleEcdsaSig.s.toString()));
 
-      const beFundingUtxos = (await bc.bsv?.fetchUtxos?.(address)) || [];
+      const beFundingUtxos = await walletCoins(bc, address);
       const beFunding = beFundingUtxos.find(u => !(u.txid === ctx.instanceTxid && Number(u.vout) === ctx.instanceVout));
       const beTx = new bsvLib.Transaction();
       beTx.addInput(bsvLib.Transaction.Input.fromObject({
@@ -12295,7 +12299,7 @@
       const nextLocking1Hex = ctx.adapter.updateState?.(ctx.lockingScriptHex, { schemer: recruit1Pkh });
       if (!nextLocking0Hex || !nextLocking1Hex) throw new Error('Pyramid.recruit: adapter.updateState() failed');
 
-      const pyFundingUtxos = (await bc.bsv?.fetchUtxos?.(address)) || [];
+      const pyFundingUtxos = await walletCoins(bc, address);
       const pyFunding = pyFundingUtxos.find(u => !(u.txid === ctx.instanceTxid && Number(u.vout) === ctx.instanceVout));
       if (!pyFunding) throw new Error('No funding UTXO available for the commission + fees');
 
@@ -12433,7 +12437,7 @@
     const pinnedCompanionFunding = (!pinnedCosignFunding && execKey === 'bsv20lendingpool.deposit')
       ? { txid: ctx.instanceTxid, vout: 1, satoshis: Math.max(1, Number(draft?.params?.companionUtxo?.satoshis ?? 1)) }
       : null;
-    const fundingUtxos = (pinnedCosignFunding || pinnedOracleUtxoFunding || pinnedCompanionFunding) ? null : await bc.bsv?.fetchUtxos?.(address);
+    const fundingUtxos = (pinnedCosignFunding || pinnedOracleUtxoFunding || pinnedCompanionFunding) ? null : await walletCoins(bc, address);
     const fundingCandidates = pinnedCosignFunding
       ? [pinnedCosignFunding]
       : pinnedOracleUtxoFunding
@@ -19499,7 +19503,7 @@
       }
     }
 
-    const fundingUtxos = await bc.bsv?.fetchUtxos?.(address);
+    const fundingUtxos = await walletCoins(bc, address);
     const usedOutpoints = new Set(resolved.map(s => `${s.instanceTxid}:${s.instanceVout ?? 0}`));
     const fundingCandidates = (fundingUtxos || []).filter(u => !usedOutpoints.has(`${u.txid}:${u.vout}`));
     const funding = await pickFundingUtxoOrConsolidate(bc, address, fundingCandidates, 2000, [...usedOutpoints]);
@@ -19813,7 +19817,7 @@
     }
     if (!lockingScriptHex) throw new Error(`Cannot resolve locking script for ${spec.contractName} ${spec.instanceTxid}`);
 
-    const fundingUtxos = await bc.bsv?.fetchUtxos?.(address);
+    const fundingUtxos = await walletCoins(bc, address);
     const fundingCandidates = (fundingUtxos || []).filter(u => `${u.txid}:${u.vout}` !== `${spec.instanceTxid}:${spec.instanceVout ?? 0}`);
     const funding = await pickFundingUtxoOrConsolidate(bc, address, fundingCandidates, 3000,
       [`${spec.instanceTxid}:${spec.instanceVout ?? 0}`]);

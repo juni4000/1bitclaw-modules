@@ -15806,6 +15806,13 @@
       </div>
     </div>`;
   }
+  // Whoever holds the certificate of an app owns the app and gets its income, so it must not leave from here as one more picture: /nft says
+  // what goes with it and asks once more. An index that cannot be read stops nothing.
+  async function _notJustAPicture(a) {
+    const apps = (await Promise.resolve(S.bc?.data?.fetch?.('apps')).catch(() => null))?.apps || {}, at = a.txid + '_' + a.vout;
+    const app = Object.values(apps).find(x => x?.deed?.origin && [x.deed.origin, x.deed.coin].some(o => o === at || o === a.id));
+    if (app) throw new Error(`This NFT is the certificate of the app “${app.name || 'without a name'}”: whoever holds it owns the app and gets its income. Send or sell it on its own page: 1bitclaw.com/nft/i/${app.deed.origin}`);
+  }
   async function _queueList() {
     const m = S.listModal; if (!m) return;
     const a = m.asset;
@@ -15816,6 +15823,7 @@
     if (!(price > 0)) { m.status = 'error'; m.error = 'Price must be a whole number of sats, digits only (50000, not 50,000).'; renderAll(); return; }
     m.status = 'pending'; renderAll();
     try {
+      await _notJustAPicture(a);
       // Build the covenant + SC|D record NOW (form-submit time, like every other
       // contract's deployContract()) — cheap, doesn't touch funding. Broadcast time
       // (_executeContractsDraft) just spends the specific NFT UTXO into it.
@@ -15948,6 +15956,7 @@
     }
     m.status = 'pending'; renderAll();
     try {
+      if (a.kind !== 'ft') await _notJustAPicture(a);
       await _queueTokenSendDraft(a, { toAddr, toPkh, sendAmt, sources, wfAssignment: m.wfAssignment || null });
       m.status = 'success';
       window.dispatchEvent(new CustomEvent('bc:outbox:updated'));

@@ -5457,9 +5457,12 @@ if (!bc.bsv) {
     // other small UTXOs combined would easily have covered the target.
     // When a single (largest) coin suffices this degrades to the exact old
     // behavior: one input, same coin the old code would have picked.
+    // A coin of one satoshi is never money: it can be an NFT, a token or the certificate of an app, and a payment would melt it
+    // (unit-tests/one-satoshi-coins.test.mjs). At 0.1 sat/byte such a coin could not pay for its own input; a lower rate would change that.
     function _selectFundingUtxos(candidates, needFn) {
       const picked = []; let total = 0;
       for (const u of (candidates || [])) {
+        if (!(Number(u.satoshis) > 1)) continue;
         picked.push(u); total += Number(u.satoshis || 0);
         const need = needFn(picked.length);
         if (total >= need) return { picked, total, need, short: false };
@@ -6557,7 +6560,7 @@ if (!bc.bsv) {
         if (!addr) throw new Error('ensureFundingCoin: no wallet address');
         const excl = new Set((exclude || []).map(s => String(s).toLowerCase()));
         const all = await this.fetchUtxos(addr);
-        const usable = all.filter(u => !excl.has(`${String(u.txid).toLowerCase()}:${Number(u.vout)}`));
+        const usable = all.filter(u => Number(u.satoshis) > 1 && !excl.has(`${String(u.txid).toLowerCase()}:${Number(u.vout)}`));
         // 1) A single coin already covers it — nothing to do (fetchUtxos
         //    sorts largest-first, so this picks the same coin the old
         //    single-coin selectors would have).
@@ -7567,6 +7570,7 @@ if (!bc.pay) {
       const spent = [];
       const memo = new Map();
       for (const u of utxos) {
+        if (!(u.satoshis > 1)) continue; // may be an NFT, never money
         const src = await _sourceTx(SDK, u.txid, 0, memo);
         tx.addInput({ sourceTransaction: src, sourceOutputIndex: u.vout, unlockingScriptTemplate: new P2PKH().unlock(key), sequence: 0xffffffff });
         totalIn += u.satoshis; spent.push({ txid: u.txid, vout: u.vout });
@@ -7750,7 +7754,7 @@ if (!bc.pay) {
       if (m.newStateAddr) { tx.addOutput({ satoshis: 1, lockingScript: new P2PKH().lock(m.newStateAddr) }); totalOut += 1; }
       const { satPerByte } = await bc.fees.getRate();
       const recBytes = new TextEncoder().encode(draft.record || '').length;
-      const funds = ((await bc.bsv.fetchUtxos(me)) || []).sort((a, b) => b.satoshis - a.satoshis);
+      const funds = ((await bc.bsv.fetchUtxos(me)) || []).filter(u => Number(u.satoshis) > 1).sort((a, b) => b.satoshis - a.satoshis); // 1-sat coins may be NFTs
       const used = [];
       let fee = 0;
       for (const u of funds) {

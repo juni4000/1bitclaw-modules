@@ -852,7 +852,7 @@
     // fetchUtxos() already excludes anything bc_v3_spent_utxos still remembers
     // (30min TTL) — we extend that tracker below so a fast follow-up purchase
     // from this tab doesn't reuse the same coin before the indexer catches up.
-    let funds=[]; try{ funds = await b.bsv.fetchUtxos(me); }catch(e){ throw new Error('No funding UTXOs: '+e.message); }
+    let funds=[]; try{ funds = (await b.bsv.fetchUtxos(me)).filter(u => Number(u.satoshis) > 1); /* 1-sat coins may be NFTs, never money */ }catch(e){ throw new Error('No funding UTXOs: '+e.message); }
     if(!funds.length) throw new Error('No funding UTXOs at '+trimAddr(me));
     const recHexLen = textToHex(draft.record).length;
     const spendCount = (m.spendCoins?.length || 0);
