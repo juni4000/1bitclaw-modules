@@ -2979,13 +2979,14 @@
         var __walletConnected = ${JSON.stringify(!!walletConnected)};
         var __seq = 0, __pending = {};
         var __wsHandlers = {}; // anchor address -> [cb,...]
-        var __trial = [];
+        var __trial = [], __full = [];
         // Crash visibility (docs/plans/third-party-dev-experience-plan.md § 5.3):
         // uncaught errors/rejections inside the sandbox are forwarded to the
         // host so the user sees an "app crashed" banner instead of a silently
         // dead iframe. Report-only; the parent resolves WHICH app from its own
         // mount-time frame registry, never from this (spoofable) message.
         window.addEventListener('error', function (e) {
+          if (/^ResizeObserver loop/.test(String(e && e.message))) return;   // not a failure: the browser only measures again in the next frame (the chat under the app was opened, the phone was turned)
           try { window.parent.postMessage({ type: 'BC_APP_ERROR', message: String((e && (e.message || e.error)) || 'unknown error'), source: String((e && e.filename) || ''), line: (e && e.lineno) || 0 }, '*'); } catch (x) {}
         });
         window.addEventListener('unhandledrejection', function (e) {
@@ -3002,13 +3003,14 @@
             __walletConnected = !!msg.connected;
             return;
           }
+          if (msg.type === 'BC_FULL') { for (var f = 0; f < __full.length; f++) { try { __full[f](!!msg.on); } catch (e) {} } return; }
           if (msg.type === 'BC_TRIAL') { for (var t = 0; t < __trial.length; t++) { try { __trial[t](msg.left); } catch (e) {} } return; }
           if (msg.type === 'BC_WS_EVENT') {
             var cbs = __wsHandlers[msg.anchor] || [];
             for (var i = 0; i < cbs.length; i++) { try { cbs[i](msg.event); } catch (e) {} }
             return;
           }
-          if ((msg.type === 'BC_READ_RESPONSE' || msg.type === 'BC_STORE_RESPONSE' || msg.type === 'BC_NFT_RESPONSE' || msg.type === 'BC_PAY_RESPONSE' || msg.type === 'BC_SAVE_RESPONSE') && __pending[msg.id]) {
+          if ((msg.type === 'BC_READ_RESPONSE' || msg.type === 'BC_STORE_RESPONSE' || msg.type === 'BC_NFT_RESPONSE' || msg.type === 'BC_PAY_RESPONSE' || msg.type === 'BC_SAVE_RESPONSE' || msg.type === 'BC_FULL_RESPONSE') && __pending[msg.id]) {
             var p = __pending[msg.id]; delete __pending[msg.id];
             if (msg.error) p.reject(new Error(msg.error)); else p.resolve(msg.result);
           }
@@ -3105,6 +3107,17 @@
                 __pending[id] = { resolve: resolve, reject: reject };
                 window.parent.postMessage({ type: 'BC_SAVE_REQUEST', id: id, data: p }, '*');
               });
+            },
+            // The whole screen: the same as the button in the line above the app. The page goes full screen, not the frame; the line stays.
+            screen: {
+              full: function (on) {
+                return new Promise(function (resolve, reject) {
+                  var id = 'w' + (++__seq);
+                  __pending[id] = { resolve: resolve, reject: reject };
+                  window.parent.postMessage({ type: 'BC_FULL_REQUEST', id: id, on: on !== false }, '*');
+                });
+              },
+              onChange: function (cb) { __full.push(cb); return function () { __full = __full.filter(function (x) { return x !== cb; }); }; }
             },
             // An app with free time (manifest price.trial): the callback gets the seconds left, once, about ten before the end.
             trial: { onEnding: function (cb) { __trial.push(cb); return function () { __trial = __trial.filter(function (x) { return x !== cb; }); }; } },
@@ -3808,7 +3821,7 @@
   // The line with the author's warning stays above the frame: an app must not be able to pass for the site.
   // From the button it is the real full screen where the browser has one for pages (not on an iPhone). The page itself goes full screen, not the app: the line stays, and the site's own questions stay visible. An app gets no right to do it.
   function _appWindow(on, real) {
-    const a = document.querySelector('#v3-main .v3-app'); if (!a) return; a.classList.toggle('v3-app-full', !!on); const b = a.querySelector('[data-full]'); if (b) { b.textContent = on ? '✕' : '⛶'; b.title = on ? 'Back to the site' : 'Full screen'; b.setAttribute('aria-label', b.title); }
+    const a = document.querySelector('#v3-main .v3-app'); if (!a) return; const was = a.classList.contains('v3-app-full'); a.classList.toggle('v3-app-full', !!on); if (was !== !!on) for (const f of a.querySelectorAll('iframe')) f.contentWindow?.postMessage({ type: 'BC_FULL', on: !!on }, '*'); const b = a.querySelector('[data-full]'); if (b) { b.textContent = on ? '✕' : '⛶'; b.title = on ? 'Back to the site' : 'Full screen'; b.setAttribute('aria-label', b.title); }
     if (real && on) document.documentElement.requestFullscreen?.({ navigationUI: 'hide' })?.catch?.(() => {}); if (!on && document.fullscreenElement) document.exitFullscreen?.()?.catch?.(() => {});
   }
   document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement && document.querySelector('.v3-app-full')) _appWindow(false); });   // Esc
@@ -3857,6 +3870,7 @@
         _isRestricted: true, _isSandboxed: true, _offline: true, _permissions: ['store', 'save'], _appId: ${_escapeForInlineScript(app.appId)},
         v2data: all(['fetchHistory', 'fetchHistoryWithData', 'fetchTx', 'fetchTxHex', 'fetchRecords']), util: all(['addressFromHashtag', 'geoAnchor', 'dnsAnchor', 'tagAnchor', 'tagGeoAnchor', 'appAnchor']), data: { fetch: no }, identity: { getAddress: function () { return Promise.resolve(null); } }, wallet: { getAddress: function () { return null; }, isConnected: function () { return false; } },
         outbox: { addDraft: function () {} }, nft: all(['mint', 'status', 'fee']), pay: all(['request', 'status']), ws: { available: false, watchAnchor: function () {}, unwatchAnchor: function () {} }, trial: { onEnding: function () { return function () {}; } },
+        screen: { full: function (on) { var d = document, e = d.documentElement; return Promise.resolve(on === false ? d.fullscreenElement && d.exitFullscreen() : e.requestFullscreen && e.requestFullscreen()).then(function () { return !!d.fullscreenElement; }); }, onChange: function (cb) { var f = function () { cb(!!document.fullscreenElement); }; document.addEventListener('fullscreenchange', f); return function () { document.removeEventListener('fullscreenchange', f); }; } },
         store: { get: function (k) { return Promise.resolve(get(k)); }, set: function (k, v) { return set(k, String(v)); }, getJSON: function (k, f) { var v = get(k); try { return Promise.resolve(v == null ? (f === undefined ? null : f) : JSON.parse(v)); } catch (e) { return Promise.resolve(f); } }, setJSON: function (k, v) { return set(k, JSON.stringify(v)); }, remove: function (k) { try { localStorage.removeItem(P + k); } catch (e) {} return Promise.resolve(true); } },
         saveFile: function (p) { if (!p || p.self) return Promise.reject(new Error('It is saved already.')); var b = p.blob || new Blob([Uint8Array.from(atob(p.dataB64), function (c) { return c.charCodeAt(0); })], { type: p.type }), a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = p.name; a.click(); return Promise.resolve(true); } } };
       // the records the app came with are in this file; one it had not read yet is asked from the chain
@@ -11471,6 +11485,14 @@ ${groups.map(g => `
       if (!isSandboxed) return reply(null, 'saveFile is for sandboxed apps');
       if (!_frameMeta.permissions.has('save')) return reply(null, "Permission not granted: 'save' (declare it in the ML manifest's permissions array)");
       _sandboxSave(_frameMeta, msg.data).then(x => reply(x), e => reply(null, e?.message || String(e))); return;
+    }
+
+    // The whole screen, asked for by the app: what the button ⛶ above it does, and only for the app that is open. Getting out is always allowed.
+    if (msg.type === 'BC_FULL_REQUEST') {
+      const reply = (result, error) => evt.source?.postMessage?.({ type: 'BC_FULL_RESPONSE', id: msg.id, result, error }, _replyTarget), app = document.querySelector('#v3-main .v3-app');
+      if (!isSandboxed || _frameMeta.isTest || ![...(app?.querySelectorAll('iframe') || [])].some(f => f.contentWindow === evt.source)) return reply(null, 'screen.full works in the published app, on its own page');
+      if (msg.on && navigator.userActivation && !navigator.userActivation.isActive) return reply(null, 'screen.full: only right after a tap or a key');
+      _appWindow(!!msg.on, true); return reply(!!msg.on);
     }
 
     // BC_WS_SUB / BC_WS_UNSUB — anchor-only realtime bridge (§ 1.5), gated on

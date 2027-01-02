@@ -4259,6 +4259,9 @@
   #bc-chat-log .bc-user { align-self:flex-end; background:#1d4ed8; color:#fff; }
   #bc-chat-log .bc-assist { align-self:flex-start; background:rgba(30,41,59,.95); border:1px solid rgba(148,163,184,.15); }
   #bc-chat-log .bc-assist.bc-streaming { border-color:#22c55e66; }
+  #bc-chat-log .bc-code { position:relative; margin:6px 0; background:#0b1220; border:1px solid rgba(148,163,184,.25); border-radius:8px; }
+  #bc-chat-log .bc-code pre { margin:0; padding:10px; max-height:240px; overflow:auto; white-space:pre; word-break:normal; font:12px/1.45 ui-monospace,Menlo,Consolas,monospace; }
+  #bc-chat-log .bc-copy { position:absolute; top:6px; right:6px; font:inherit; font-size:12px; color:#e2e8f0; background:#1e3a8a; border:0; border-radius:6px; padding:4px 12px; min-height:28px; cursor:pointer; }
   #bc-chat-log .bc-tool { align-self:flex-start; display:flex; gap:7px; align-items:center; font-size:11px;
     color:#93c5fd; background:rgba(30,64,175,.18); border:1px solid rgba(59,130,246,.25); border-radius:8px; padding:4px 9px; }
   #bc-chat-log .bc-tool.bc-err { color:#fca5a5; background:rgba(153,27,27,.18); border-color:rgba(239,68,68,.35); }
@@ -4830,9 +4833,15 @@
       .replace(/https?:\/\/[^\s<>"')\]]+/g, function (m) { return anchor(m, m); });
     return esc(s).replace(/\u0001(\d+)\u0001/g, function (m, i) { return links[Number(i)]; });
   }
+  // Code in an answer (between lines of three backquotes) gets a box of its own with a Copy button: a scene for Previz or an app is pages long.
+  function answerHtml(t) {
+    return String(t).split(/```[\w-]*[ \t]*\n?/).map(function (p, i) {
+      return i % 2 ? '<div class="bc-code"><button type="button" class="bc-copy">Copy</button><pre>' + esc(p) + '</pre></div>' : autoLink(p);
+    }).join('');
+  }
   function addEl(cls, html) { var d = document.createElement('div'); d.className = cls; d.innerHTML = html; logEl.appendChild(d); logEl.scrollTop = logEl.scrollHeight; return d; }
   function addMsg(role, text, streaming) {
-    var d = addEl(role === 'user' ? 'bc-msg bc-user' : 'bc-msg bc-assist' + (streaming ? ' bc-streaming' : ''), autoLink(text));
+    var d = addEl(role === 'user' ? 'bc-msg bc-user' : 'bc-msg bc-assist' + (streaming ? ' bc-streaming' : ''), answerHtml(text));
     d._plain = text; return d;
   }
   // ── collapsed tool trail: one foldable block per turn ──────────────────────
@@ -5919,17 +5928,32 @@
   }
   // A pasted key must never leave the browser: the chat text goes to an outside model provider.
   // Finds WIF and xprv keys, a 64-digit hex called a private key (a bare one is usually a txid), and 12+ seed words in a row.
-  // Words the seed list does not contain break a run, so ordinary sentences pass. Returns the text without the secret, or null.
+  // Seed words are told by the real list of BIP-39 (SEED_BITS, unit-tests/chat-seed-words.test.mjs): 11 of 12 in a row, so one misspelt word does not hide
+  // them. A message that is nothing but 12, 15, 18, 21 or 24 uncommon words is stopped as well: some wallets have lists of their own. Returns the text
+  // without the secret, or null.
   var B58 = '[1-9A-HJ-NP-Za-km-z]';
   var KEY_RE = new RegExp('(^|[^1-9A-HJ-NP-Za-km-z])(?:[5KL9c]' + B58 + '{50,51}|[xt]prv' + B58 + '{100,108})(?!' + B58 + ')', 'g');
   var NOT_SEED = /^(the|and|for|with|from|are|does|how|them|not|but|was|were|has|had|his|her|our|its|who|why|which|would|could|should|these|those|than|been|send|sats|each|contract|your|get|show|let|new|see|did|done|some|most|made|both|after|while|here|money|wallet|payments|pay|paid|pays|bitcoin|create|creates|builds|their|him|she|four|five|many|per|every|last|think|look|works|using|sends|sent|back|down|out)$/i;
+  var SEED_BITS = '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';
+  var seedBytes = null;
+  function seedWord(w) {
+    function h(x) { for (var i = 0; i < w.length; i++) x = Math.imul(x ^ w.charCodeAt(i), 16777619) >>> 0; return x; }
+    if (!seedBytes) seedBytes = atob(SEED_BITS);
+    var a = h(2166136261), c = h(84696351) | 1;
+    for (var k = 0; k < 7; k++) { var n = ((a + Math.imul(k, c)) >>> 0) % 20480; if (!(seedBytes.charCodeAt(n >> 3) >> (n & 7) & 1)) return false; }
+    return true;
+  }
   function withoutSecrets(text) {
     var out = text.replace(KEY_RE, '$1[key removed]');
     if (/priv(ate)?[\s_-]*key|secret[\s_-]*key/i.test(out)) out = out.replace(/(^|[^0-9a-f])(?:0x)?[0-9a-f]{64}(?![0-9a-f])/gi, '$1[key removed]');
     out = out.replace(/[a-z]{3,8}(?:[\s,;.:)\d]+[a-z]{3,8}(?![a-z])){11,}/gi, function (run) {
-      var n = 0, longest = 0;
-      run.split(/[^a-z]+/i).forEach(function (w) { n = NOT_SEED.test(w) ? 0 : n + 1; longest = Math.max(longest, n); });
-      return longest >= 12 ? '[seed words removed]' : run;
+      var w = run.toLowerCase().match(/[a-z]+/g), i, n = 0, all = true;
+      for (i = 0; i < w.length; i++) {
+        n += seedWord(w[i]) ? 1 : 0; if (i > 11) n -= seedWord(w[i - 12]) ? 1 : 0;
+        if (i > 10 && n > 10) return '[seed words removed]';
+        if (NOT_SEED.test(w[i])) all = false;
+      }
+      return all && w.length % 3 === 0 && w.length < 25 && !/[a-z]/i.test(out.replace(run, '')) ? '[seed words removed]' : run;
     });
     return out === text ? null : out;
   }
@@ -6031,7 +6055,7 @@
       }
       else if (ev.type === 'text_delta') {
         assist._plain += ev.delta || '';
-        assist.innerHTML = autoLink(assist._plain); logEl.scrollTop = logEl.scrollHeight;
+        assist.innerHTML = answerHtml(assist._plain); logEl.scrollTop = logEl.scrollHeight;
       } else if (ev.type === 'tool_started') {
         trailStarted(ev.tool, ev.phase, ev.tier);
       } else if (ev.type === 'tool_finished') {
@@ -6081,14 +6105,14 @@
         importOutboxDrafts(ev.drafts || []);
       } else if (ev.type === 'error') { finish(ev.message, ev.toolCalls); }
       else if (ev.type === 'done') {
-        if (ev.text) { assist._plain = ev.text; assist.innerHTML = autoLink(ev.text); }
+        if (ev.text) { assist._plain = ev.text; assist.innerHTML = answerHtml(ev.text); }
         else if (ev.empty) {
           // The model ended its turn with no text and no tool call. The
           // gateway used to hand over the literal string '(пустой ответ)' as
           // if it were the answer; now it says so, and says what DID happen.
           assist._plain = '⚠️ ' + (ev.note || 'The model returned no text answer.') +
             (ev.toolCalls ? ' (' + ev.toolCalls + ' tool call' + (ev.toolCalls === 1 ? '' : 's') + ' ran — check the board above.)' : '');
-          assist.innerHTML = autoLink(assist._plain);
+          assist.innerHTML = answerHtml(assist._plain);
         }
         assist.classList.remove('bc-streaming');
       }
@@ -6113,7 +6137,7 @@
           ? ' (' + toolCalls + ' step' + (toolCalls === 1 ? '' : 's') + ' had already run this turn — check the board and the Outbox before repeating them.)'
           : '');
         assist._plain = assist._plain ? (assist._plain + '\n\n' + note) : note;
-        assist.innerHTML = autoLink(assist._plain);
+        assist.innerHTML = answerHtml(assist._plain);
         // Retry only when nothing had run: repeating a turn that already made a draft would make a second one.
         if (!didWork && !trail) {
           var again = document.createElement('button');
@@ -6149,6 +6173,12 @@
   // Boards already held in memory (board_state digest) are applied directly —
   // never make the browser hunt the chain for a not-yet-published MM| record.
   logEl.addEventListener('click', function (e) {
+    var cp = e.target && e.target.closest ? e.target.closest('.bc-copy') : null;
+    if (cp) {
+      var code = cp.parentNode.querySelector('pre').textContent, said = function (x) { cp.textContent = x; setTimeout(function () { cp.textContent = 'Copy'; }, 1600); };
+      if (navigator.clipboard) navigator.clipboard.writeText(code).then(function () { said('Copied'); }, function () { said('Not allowed'); }); else said('Not allowed');
+      return;
+    }
     var a = e.target && e.target.closest ? e.target.closest('a[href]') : null;
     if (!a) return;
     if (!bgNavOn) return;
