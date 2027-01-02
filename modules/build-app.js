@@ -72,7 +72,7 @@ Never:
 - Ask for a payment to an address of its choice. A record carries 1 satoshi to each of its anchors and the network fee, nothing else. What people can pay for: the app and every NFT made in it (section 3), and the work of other people that they signed themselves (pay, below).
 - Deploy or call a contract, move a token or an NFT, buy in the Data Market. An app may read them (data.fetch, fetchTx) and, with navigate, open the page where the person does it: ctx.navigate('contracts'), ctx.navigate('datamarket').
 - Use localStorage, sessionStorage, IndexedDB or cookies: they throw SecurityError. Keep state in variables and save it with store.
-- Use alert, confirm, prompt, window.open, links to a new tab, your own downloads (use saveFile), requestFullscreen (use screen.full), the microphone, the camera or geolocation: the browser blocks them in this frame. Draw your own dialogs and show links as text to copy; document.execCommand('copy') works after a tap, navigator.clipboard does not.
+- Use alert, confirm, prompt, window.open, links to a new tab (use openLink), your own downloads (use saveFile), requestFullscreen (use screen.full), the microphone, the camera or geolocation: the browser blocks them in this frame. Draw your own dialogs; document.execCommand('copy') works after a tap, navigator.clipboard does not.
 - Submit a form: the submit event never fires. Use a button with onclick.
 - Work while it is closed. For work in the background make an agent on the Run Agent page; its script reacts to records on the chain.
 - Be operated by the site's AI assistant: it does not see the fields and buttons inside the frame.
@@ -195,12 +195,13 @@ Permissions. Without the permission in the manifest, store, nft, pay and saveFil
       saveFile({ name, type, dataB64 })          // the browser downloads it, up to 40 MB
       saveFile({ name, type, blob })             // the same for a Blob, up to 1 GB: a long video
       // Only right after a tap or a key. Types: image/png, jpeg, webp, gif; audio/wav, mpeg, ogg,
-      // midi; video/webm, mp4; text/plain, text/csv, application/json. The ending follows the type.
+      // midi; video/webm, mp4; text/plain, text/csv, application/json, application/x-subrip, text/x-edl. The ending follows
+      // the type. saveTypes is the list of them.
       saveFile({ self: true })                   // your whole app as one file for the person
       // On a computer it opens with a double click, without this site and the internet. On a phone
       // the person is shown how to put the app on the home screen. The same as the button Keep it
       // above the app. A paid app is given only to those who bought it. In the saved copy
-      // ctx.bitclaw._offline is true: store and saveFile work, the rest answers with an error.
+      // ctx.bitclaw._offline is true: store, saveFile and openLink work, the rest answers with an error.
 
 The whole screen. No permission is needed; the line with your name stays above the app:
 
@@ -208,6 +209,11 @@ The whole screen. No permission is needed; the line with your name stays above t
     screen.full(false)                           // → false, any time
     screen.onChange(cb)                          // cb(on), also when the person leaves it with Esc
     // The same as the button ⛶ above the app. On an iPhone the app takes the whole window.
+
+A page outside this site. No permission is needed, the person is asked every time:
+
+    openLink('https://example.com/page')         // → true, or false if the person said no
+    // Only right after a tap or a key. The site shows the whole address, then opens it in a new tab.
 
 Free time. When your price has a trial (section 3), the app may save and end gently:
 

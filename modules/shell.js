@@ -3010,7 +3010,7 @@
             for (var i = 0; i < cbs.length; i++) { try { cbs[i](msg.event); } catch (e) {} }
             return;
           }
-          if ((msg.type === 'BC_READ_RESPONSE' || msg.type === 'BC_STORE_RESPONSE' || msg.type === 'BC_NFT_RESPONSE' || msg.type === 'BC_PAY_RESPONSE' || msg.type === 'BC_SAVE_RESPONSE' || msg.type === 'BC_FULL_RESPONSE') && __pending[msg.id]) {
+          if ((msg.type === 'BC_READ_RESPONSE' || msg.type === 'BC_STORE_RESPONSE' || msg.type === 'BC_NFT_RESPONSE' || msg.type === 'BC_PAY_RESPONSE' || msg.type === 'BC_SAVE_RESPONSE' || msg.type === 'BC_FULL_RESPONSE' || msg.type === 'BC_LINK_RESPONSE') && __pending[msg.id]) {
             var p = __pending[msg.id]; delete __pending[msg.id];
             if (msg.error) p.reject(new Error(msg.error)); else p.resolve(msg.result);
           }
@@ -3106,6 +3106,16 @@
                 var id = 'f' + (++__seq);
                 __pending[id] = { resolve: resolve, reject: reject };
                 window.parent.postMessage({ type: 'BC_SAVE_REQUEST', id: id, data: p }, '*');
+              });
+            },
+            // The kinds of files saveFile takes, for an app that wants to know before it offers one.
+            saveTypes: ${JSON.stringify(Object.keys(BC_SAVE_TYPES))},
+            // A page outside: the site shows the address and asks, then opens it in a new tab. false = the person said no.
+            openLink: function (url) {
+              return new Promise(function (resolve, reject) {
+                var id = 'l' + (++__seq);
+                __pending[id] = { resolve: resolve, reject: reject };
+                window.parent.postMessage({ type: 'BC_LINK_REQUEST', id: id, url: String(url) }, '*');
               });
             },
             // The whole screen: the same as the button in the line above the app. The page goes full screen, not the frame; the line stays.
@@ -3872,6 +3882,7 @@
         outbox: { addDraft: function () {} }, nft: all(['mint', 'status', 'fee']), pay: all(['request', 'status']), ws: { available: false, watchAnchor: function () {}, unwatchAnchor: function () {} }, trial: { onEnding: function () { return function () {}; } },
         screen: { full: function (on) { var d = document, e = d.documentElement; return Promise.resolve(on === false ? d.fullscreenElement && d.exitFullscreen() : e.requestFullscreen && e.requestFullscreen()).then(function () { return !!d.fullscreenElement; }); }, onChange: function (cb) { var f = function () { cb(!!document.fullscreenElement); }; document.addEventListener('fullscreenchange', f); return function () { document.removeEventListener('fullscreenchange', f); }; } },
         store: { get: function (k) { return Promise.resolve(get(k)); }, set: function (k, v) { return set(k, String(v)); }, getJSON: function (k, f) { var v = get(k); try { return Promise.resolve(v == null ? (f === undefined ? null : f) : JSON.parse(v)); } catch (e) { return Promise.resolve(f); } }, setJSON: function (k, v) { return set(k, JSON.stringify(v)); }, remove: function (k) { try { localStorage.removeItem(P + k); } catch (e) {} return Promise.resolve(true); } },
+        saveTypes: ${JSON.stringify(Object.keys(BC_SAVE_TYPES))}, openLink: function (u) { if (!/^https?:\\/\\//i.test(u)) return Promise.reject(new Error('openLink: only http and https addresses')); window.open(u, '_blank', 'noopener,noreferrer'); return Promise.resolve(true); },
         saveFile: function (p) { if (!p || p.self) return Promise.reject(new Error('It is saved already.')); var b = p.blob || new Blob([Uint8Array.from(atob(p.dataB64), function (c) { return c.charCodeAt(0); })], { type: p.type }), a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = p.name; a.click(); return Promise.resolve(true); } } };
       // the records the app came with are in this file; one it had not read yet is asked from the chain
       ctx.bitclaw.v2data.fetchTxHex = function (id) { if (!/^[0-9a-f]{64}$/.test(id)) return Promise.resolve(null); var e = document.getElementById('tx-' + id); if (e) { var b = atob(e.textContent), h = '', i; for (i = 0; i < b.length; i++) h += (b.charCodeAt(i) + 256).toString(16).slice(1); return Promise.resolve(h); } return fetch('https://api.whatsonchain.com/v1/bsv/main/tx/' + id + '/hex').then(function (r) { return r.ok ? r.text() : null; }).then(function (t) { return t && /^[0-9a-f]+$/i.test(t.trim()) ? t.trim().toLowerCase() : null; }); };
@@ -3881,7 +3892,7 @@
     return `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>${name}</title><link rel="icon" href="data:image/svg+xml,${encodeURIComponent(svg)}"><style>html,body{margin:0;padding:0;height:100%;background:#0b0f17;color:#e2e8f0;font-family:sans-serif}</style></head><body><div id="app-root" style="height:100%;width:100%"></div><script id="app-code" type="application/json">${_escapeForInlineScript(code)}</script>${files.map(([id, b]) => /^[0-9a-f]{64}$/.test(id) ? `<script type="text/plain" id="tx-${id}">${b}</script>` : '').join('')}<script>${host}</script></body></html>`;
   }
   // What an app may hand to the person as a file: pictures, sound, video, text. Never a page or a program; the ending follows the type.
-  const BC_SAVE_TYPES = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp', 'image/gif': 'gif', 'audio/wav': 'wav', 'audio/mpeg': 'mp3', 'audio/ogg': 'ogg', 'audio/midi': 'mid', 'video/webm': 'webm', 'video/mp4': 'mp4', 'text/plain': 'txt', 'text/csv': 'csv', 'application/json': 'json' }, BC_SAVE_MAX = 40 * 1024 * 1024, BC_SAVE_BLOB = 1024 * 1024 * 1024;
+  const BC_SAVE_TYPES = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp', 'image/gif': 'gif', 'audio/wav': 'wav', 'audio/mpeg': 'mp3', 'audio/ogg': 'ogg', 'audio/midi': 'mid', 'video/webm': 'webm', 'video/mp4': 'mp4', 'text/plain': 'txt', 'text/csv': 'csv', 'application/json': 'json', 'application/x-subrip': 'srt', 'text/x-edl': 'edl' }, BC_SAVE_MAX = 40 * 1024 * 1024, BC_SAVE_BLOB = 1024 * 1024 * 1024;
   let _savedAt = 0;
   async function _sandboxSave(frame, p) {
     if (navigator.userActivation && !navigator.userActivation.isActive) throw new Error('saveFile: only right after a tap or a key');
@@ -11286,6 +11297,7 @@ ${groups.map(g => `
   // app. The site itself shows who gets how much and asks; then the payment waits in the Outbox, and no Policy sends it by itself (agentHold).
   const BC_PAY = { works: 24, cents: 500, total: 1000, waiting: 3 };
   let _payAsked = false;
+  let _linkAsked = false;
   async function _sandboxPayDraft(appId, p) {
     const list = Array.isArray(p?.for) ? p.for : [], tag = String(p?.tag || '').slice(0, 80);
     if (!list.length || list.length > BC_PAY.works) throw new Error(`pay.request: name 1 to ${BC_PAY.works} records`);
@@ -11485,6 +11497,18 @@ ${groups.map(g => `
       if (!isSandboxed) return reply(null, 'saveFile is for sandboxed apps');
       if (!_frameMeta.permissions.has('save')) return reply(null, "Permission not granted: 'save' (declare it in the ML manifest's permissions array)");
       _sandboxSave(_frameMeta, msg.data).then(x => reply(x), e => reply(null, e?.message || String(e))); return;
+    }
+
+    // A page outside, asked for by the app right after a tap: the person sees the whole address first, and the page gets no handle to this one.
+    if (msg.type === 'BC_LINK_REQUEST') {
+      const reply = (result, error) => evt.source?.postMessage?.({ type: 'BC_LINK_RESPONSE', id: msg.id, result, error }, _replyTarget);
+      if (!isSandboxed) return reply(null, 'openLink is for sandboxed apps');
+      if (navigator.userActivation && !navigator.userActivation.isActive) return reply(null, 'openLink: only right after a tap or a key');
+      let u; try { u = new URL(String(msg.url).slice(0, 2000)); } catch { return reply(null, 'openLink: this is not an address'); }
+      if (!/^https?:$/.test(u.protocol) || u.username || u.password) return reply(null, 'openLink: only http and https addresses');
+      if (_linkAsked) return reply(null, 'openLink: the person is already being asked'); _linkAsked = true;
+      window.__v3._shellConfirmGeneric(`The app “${String(_frameMeta.about?.name || _frameMeta.appId).slice(0, 50)}” wants to open a page in a new tab:\n\n${u.hostname}\n\n${u.href.slice(0, 300)}${u.href.length > 300 ? '…' : ''}\n\nThis page is not part of 1BitClaw. Never type the key of your wallet there.`)
+        .then(ok => { if (ok) window.open(u.href, '_blank', 'noopener,noreferrer'); reply(!!ok); }, e => reply(null, e?.message || String(e))).finally(() => { _linkAsked = false; }); return;
     }
 
     // The whole screen, asked for by the app: what the button ⛶ above it does, and only for the app that is open. Getting out is always allowed.
