@@ -2135,6 +2135,7 @@
       if (push && history.pushState) history.pushState({ page, params }, '', path);
       State.set({ route: { page, params } });
       Bus.emit('route:change', { page, params });
+      _setWide(page);   // before the module measures its place
       _mountModule(page, params);
       try { bc.track?._open?.(page); } catch {}
       // Lab → Early access is its own row (key 'solutions-early'), not the Solutions row.
@@ -2173,7 +2174,7 @@
       const dnsNameParam = new URLSearchParams(location.search).get('dns_name');
       const dnsPart = location.pathname.startsWith('/d/') ? location.pathname.replace(/^\/d\//, '').split('/')[0] : '';
       const dnsName = dnsNameParam || dnsPart;
-      if (dnsName) { _handleDnsLink(dnsName); return; }
+      if (dnsName) { _setWide(true); _handleDnsLink(dnsName); return; }   // most names lead to an app; navigate() sets it right for the others
       // Tag deep link: ?tag=<name> OR /t/<name> pathname → discover tag-view
       const tagParam = new URLSearchParams(location.search).get('tag');
       const tagPart = location.pathname.startsWith('/t/') ? location.pathname.replace(/^\/t\//, '').split('/')[0] : '';
@@ -2712,6 +2713,18 @@
     }, 3000);
   }
 
+  // ── an app gets the whole width ──
+  // On the pages of apps and games the left panel waits behind the ☰ button, as it always did on a phone. Who wants it there presses
+  // "Keep this panel open" in it once (bc_v3_side_keep). The header with the wallet stays. Everywhere else nothing changes.
+  const _isAppPage = (page) => /^app-/.test(page) || MENU.some(m => m.page === page && (m.section === 'Apps' || m.section === 'Games'));
+  const _sideKept = () => { try { return localStorage.getItem('bc_v3_side_keep') === '1'; } catch { return false; } };
+  function _setWide(page) {
+    const v3 = document.getElementById('v3'); if (!v3) return; const app = page === true || _isAppPage(String(page)), kept = _sideKept();
+    v3.classList.toggle('v3-app-page', app); v3.classList.toggle('v3-wide', app && !kept);
+    const b = document.getElementById('v3-sb-keep'); if (b) { b.textContent = kept ? 'Hide this panel in apps' : 'Keep this panel open'; b.setAttribute('aria-pressed', String(kept)); }
+  }
+  function _toggleSideKept() { const on = !_sideKept(); try { on ? localStorage.setItem('bc_v3_side_keep', '1') : localStorage.removeItem('bc_v3_side_keep'); } catch {} _setSidebarOpen(false); _setWide(true); window.dispatchEvent(new Event('resize')); }
+
   function _setSidebarOpen(open) {
     document.getElementById('v3-sb')?.classList.toggle('open', !!open);
     document.getElementById('v3-sb-backdrop')?.classList.toggle('open', !!open);
@@ -3010,7 +3023,7 @@
             for (var i = 0; i < cbs.length; i++) { try { cbs[i](msg.event); } catch (e) {} }
             return;
           }
-          if ((msg.type === 'BC_READ_RESPONSE' || msg.type === 'BC_STORE_RESPONSE' || msg.type === 'BC_NFT_RESPONSE' || msg.type === 'BC_PAY_RESPONSE' || msg.type === 'BC_SAVE_RESPONSE' || msg.type === 'BC_FULL_RESPONSE' || msg.type === 'BC_LINK_RESPONSE') && __pending[msg.id]) {
+          if ((msg.type === 'BC_READ_RESPONSE' || msg.type === 'BC_STORE_RESPONSE' || msg.type === 'BC_NFT_RESPONSE' || msg.type === 'BC_PAY_RESPONSE' || msg.type === 'BC_SAVE_RESPONSE' || msg.type === 'BC_FULL_RESPONSE' || msg.type === 'BC_LINK_RESPONSE' || msg.type === 'BC_MIC_RESPONSE') && __pending[msg.id]) {
             var p = __pending[msg.id]; delete __pending[msg.id];
             if (msg.error) p.reject(new Error(msg.error)); else p.resolve(msg.result);
           }
@@ -3117,6 +3130,16 @@
                 __pending[id] = { resolve: resolve, reject: reject };
                 window.parent.postMessage({ type: 'BC_LINK_REQUEST', id: id, url: String(url) }, '*');
               });
+            },
+            // A voice: the site records it in a window of its own, the app gets the finished sound or null. It never gets the microphone.
+            mic: {
+              record: function (o) {
+                return new Promise(function (resolve, reject) {
+                  var id = 'm' + (++__seq);
+                  __pending[id] = { resolve: resolve, reject: reject };
+                  window.parent.postMessage({ type: 'BC_MIC_REQUEST', id: id, title: String(o && o.title || ''), most: +(o && o.most) || 0 }, '*');
+                });
+              },
             },
             // The whole screen: the same as the button in the line above the app. The page goes full screen, not the frame; the line stays.
             screen: {
@@ -3903,9 +3926,42 @@
     _saveBlob(_fileName(String(p.name || '').replace(/\.[a-z0-9]{1,5}$/i, '')) + '.' + ext, new Blob([u], { type: p.type })); return true;
   }
 
+  // A voice for an app (bc.mic.record). The window, the button and the microphone belong to the site: the app gets the finished sound only after Use it.
+  const MIC_TYPES = ['audio/mp4;codecs=mp4a.40.2', 'audio/mp4', 'audio/webm;codecs=opus', 'audio/webm', 'audio/ogg;codecs=opus'];
+  let _micClose = null;
+  function _sandboxMic(appName, title, most) {
+    if (_micClose) return Promise.reject(new Error('mic.record: the person is already recording'));
+    if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) return Promise.reject(new Error('mic.record: this browser cannot record sound'));
+    const max = Math.min(120, Math.max(1, Math.round(+most) || 30)), say = (t) => `${Math.floor(t / 60)}:${(t % 60).toFixed(1).padStart(4, '0')}`;
+    return new Promise((resolve) => {
+      const box = document.createElement('div'), btn = 'min-height:44px;padding:8px 16px;border-radius:6px;font-size:15px;cursor:pointer;border:1px solid var(--c-border,#333);background:transparent;color:var(--c-text,#eee)', main = ';background:var(--c-accent,#6c5ce7);border-color:var(--c-accent,#6c5ce7);color:#fff';
+      box.id = 'v3-mic'; box.setAttribute('role', 'dialog'); box.setAttribute('aria-modal', 'true'); box.setAttribute('aria-label', 'Record a voice'); box.style.cssText = 'position:fixed;inset:0;z-index:99999;background:rgba(0,0,0,.6);display:flex;align-items:center;justify-content:center;padding:16px';
+      box.innerHTML = `<div style="max-width:440px;width:100%;background:var(--c-bg2,#1a1a2e);border:1px solid var(--c-border,#333);border-radius:10px;padding:18px;color:var(--c-text,#eee);font-size:15px;line-height:1.5"><div style="font-size:18px;font-weight:600">${_escHtml(String(title || 'Record a voice').slice(0, 80))}</div><p style="margin:6px 0 14px">For the app “${_escHtml(String(appName).slice(0, 50))}”. It gets the recording only when you press Use it, and it cannot listen by itself.</p><div style="display:flex;align-items:center;gap:12px"><output data-mic-time style="font-variant-numeric:tabular-nums;font-size:22px;min-width:74px">${say(0)}</output><span style="flex:1;height:8px;border-radius:4px;background:rgba(127,127,127,.3);overflow:hidden"><i data-mic-level style="display:block;height:100%;width:0;background:var(--c-accent,#6c5ce7)"></i></span></div><p data-mic-say aria-live="polite" style="margin:10px 0 0;min-height:22px">Up to ${max} seconds.</p><audio data-mic-play controls hidden style="width:100%;margin-top:8px"></audio><div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:16px"><button type="button" data-mic="rec" style="${btn}${main}">Record</button><button type="button" data-mic="use" hidden style="${btn}${main}">Use it</button><button type="button" data-mic="no" style="${btn};margin-left:auto">Cancel</button></div></div>`;
+      (document.getElementById('v3') || document.body).appendChild(box); const q = (k) => box.querySelector(k), rec = q('[data-mic=rec]'), use = q('[data-mic=use]'), play = q('[data-mic-play]'), note = q('[data-mic-say]');
+      let stream = null, mr = null, got = null, url = '', raf = 0, ac = null, over = false, busy = false;
+      const rest = () => { cancelAnimationFrame(raf); for (const t of stream?.getTracks() || []) t.stop(); stream = null; ac?.close().catch(() => {}); ac = null; q('[data-mic-level]').style.width = 0; };
+      const done = (x) => { if (over) return; over = true; _micClose = null; try { if (mr?.state === 'recording') mr.stop(); } catch {} rest(); if (url) URL.revokeObjectURL(url); document.removeEventListener('keydown', key, true); box.remove(); resolve(x); }, key = (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); done(null); } };
+      _micClose = () => done(null); document.addEventListener('keydown', key, true); rec.focus();
+      async function start() {
+        if (busy) return; busy = true; play.pause(); play.hidden = true; use.hidden = true; note.textContent = 'The browser asks for the microphone…';
+        try { const s = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } }); if (over) { for (const t of s.getTracks()) t.stop(); return; } stream = s; }
+        catch (e) { note.textContent = e?.name === 'NotAllowedError' ? 'The browser does not let this page use the microphone. Allow it in the address line, then press Record again.' : 'No microphone was found.'; busy = false; return; }
+        const type = MIC_TYPES.find((t) => MediaRecorder.isTypeSupported?.(t)) || '', parts = []; mr = new MediaRecorder(stream, { ...(type ? { mimeType: type } : {}), audioBitsPerSecond: 64000 }); const t0 = performance.now(); let long = 0;
+        mr.ondataavailable = (e) => { if (e.data?.size) parts.push(e.data); };
+        mr.onstop = () => { rest(); busy = false; if (over) return; const t = (mr.mimeType || type || 'audio/mp4').split(';')[0], b = new Blob(parts, { type: t }); rec.textContent = 'Record again'; if (!b.size) { note.textContent = 'Nothing was recorded. Try again.'; return; } got = { b, t, long }; if (url) URL.revokeObjectURL(url); url = URL.createObjectURL(b); play.src = url; play.hidden = false; use.hidden = false; note.textContent = 'Listen to it, then press Use it.'; use.focus(); };
+        try { ac = new (window.AudioContext || window.webkitAudioContext)(); const an = ac.createAnalyser(), a = new Uint8Array(an.fftSize = 512); ac.createMediaStreamSource(stream).connect(an); var level = () => { an.getByteTimeDomainData(a); let m = 0; for (const v of a) m = Math.max(m, Math.abs(v - 128)); return m / 128; }; } catch { /* without the bar */ }
+        const tick = () => { if (mr?.state !== 'recording') return; long = (performance.now() - t0) / 1000; q('[data-mic-time]').textContent = say(Math.min(max, long)); if (level) q('[data-mic-level]').style.width = Math.min(100, level() * 140) + '%'; if (long >= max) { mr.stop(); return; } raf = requestAnimationFrame(tick); };
+        mr.start(250); rec.textContent = 'Stop'; note.textContent = 'Recording. Speak now.'; tick();
+        setTimeout(() => { if (mr?.state === 'recording' && performance.now() - t0 >= max * 1000 - 60) mr.stop(); }, max * 1000 + 50); // a tab in the background draws no frames
+      }
+      box.addEventListener('click', async (e) => { const k = e.target.closest('button')?.dataset.mic; if (k === 'no') done(null); else if (k === 'rec') { if (mr?.state === 'recording') mr.stop(); else start(); } else if (k === 'use' && got) { const x = got; done({ type: x.t, bytes: new Uint8Array(await x.b.arrayBuffer()), seconds: +x.long.toFixed(2) }); } });
+    });
+  }
+
   async function _mountModule(page, params = []) {
     const main = document.getElementById('v3-main');
     if (!main) return;
+    _micClose?.();
 
     const seq = ++_mountSeq;
     if (document.head.querySelector('[data-app-home]')) { _homeScreen(null); if (document.fullscreenElement) document.exitFullscreen?.()?.catch?.(() => {}); }
@@ -4511,6 +4567,18 @@
     #v3 #v3-pro-inline{align-items:center;gap:6px;min-width:0;flex-wrap:wrap;padding:8px 10px 4px;border-top:1px solid var(--c-border);margin-top:4px}
     #v3 .v3-pro-ibtn{background:rgba(124,58,237,.15);border:1px solid rgba(167,139,250,.35);color:#a78bfa;border-radius:4px;padding:3px 7px;font-size:11px;cursor:pointer;font-family:inherit;flex:0 0 auto}
     #v3 #v3-pro-mod-label{font-size:10px;color:rgba(167,139,250,.7);font-family:monospace;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex-basis:100%}
+    /* An app or a game on a big screen: the panel waits behind the menu button, see _setWide */
+    #v3 .v3-sb-keep{display:none}
+    @media(min-width:769px){
+      #v3.v3-app-page .v3-sb-keep{display:block;flex:none;margin:8px 10px 2px;padding:7px 10px;border:1px solid var(--c-border2);border-radius:6px;background:transparent;color:var(--c-text2);font:inherit;font-size:12px;cursor:pointer}
+      #v3.v3-app-page .v3-sb-keep:hover{color:var(--c-text);border-color:var(--c-accent)}
+      #v3.v3-wide .v3-hdr{position:relative;z-index:1700}
+      #v3.v3-wide .v3-menu-btn{display:flex}
+      #v3.v3-wide .v3-sb{position:fixed;top:50px;left:0;bottom:0;z-index:2100;visibility:hidden;transform:translateX(-100%);transition:transform .2s,visibility .2s;box-shadow:0 12px 40px rgba(0,0,0,.45)}
+      #v3.v3-wide .v3-sb.open{transform:translateX(0);visibility:visible}
+      #v3.v3-wide .v3-sb-backdrop{display:block;position:fixed;inset:50px 0 0 0;background:rgba(0,0,0,.4);opacity:0;pointer-events:none;transition:opacity .2s;z-index:2050}
+      #v3.v3-wide .v3-sb-backdrop.open{opacity:1;pointer-events:auto}
+    }
     /* Mobile */
     @media(max-width:768px){
       #v3 .v3-hdr{position:relative;z-index:1700}
@@ -4918,6 +4986,7 @@
       <aside class="v3-sb" id="v3-sb">
         <!-- Wrapped so business mode can rebuild JUST the nav sections without
              touching the static Pro 'Protocol' block that follows them. -->
+        <button id="v3-sb-keep" class="v3-sb-keep" type="button" onclick="__v3.toggleSideKept()">Keep this panel open</button>
         <div id="v3-sb-nav">${_renderSidebarNav()}</div>
         <div class="v3-sb-section pro-only">
           <div class="v3-sb-label">Protocol</div>
@@ -7294,6 +7363,7 @@ ${groups.map(g => `
       _setSidebarOpen(next);
     },
     closeSidebar() { _setSidebarOpen(false); },
+    toggleSideKept: _toggleSideKept,
     toggleAcctMenu(force) { _popToggle('v3-acct-menu', 'v3-acct-chip', force); },
     toggleMoreMenu(force) { _popToggle('v3-more-menu', 'v3-more-btn', force); },
     closeMenus() { _popCloseAll(); },
@@ -11030,7 +11100,7 @@ ${groups.map(g => `
 
     // Fullscreen keyboard: Esc exits, F toggles
     document.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape') { __v3.exitFullscreen(); _popCloseAll(); }
+      if (e.key === 'Escape') { __v3.exitFullscreen(); _popCloseAll(); _setSidebarOpen(false); }
       // A module that uses F itself (djNft: a pad key) claims it with preventDefault.
       if ((e.key === 'f' || e.key === 'F') && !e.defaultPrevented) {
         const tag = document.activeElement?.tagName;
@@ -11509,6 +11579,15 @@ ${groups.map(g => `
       if (_linkAsked) return reply(null, 'openLink: the person is already being asked'); _linkAsked = true;
       window.__v3._shellConfirmGeneric(`The app “${String(_frameMeta.about?.name || _frameMeta.appId).slice(0, 50)}” wants to open a page in a new tab:\n\n${u.hostname}\n\n${u.href.slice(0, 300)}${u.href.length > 300 ? '…' : ''}\n\nThis page is not part of 1BitClaw. Never type the key of your wallet there.`)
         .then(ok => { if (ok) window.open(u.href, '_blank', 'noopener,noreferrer'); reply(!!ok); }, e => reply(null, e?.message || String(e))).finally(() => { _linkAsked = false; }); return;
+    }
+
+    // A voice, asked for by the open app right after a tap: the site's own window records it, see _sandboxMic.
+    if (msg.type === 'BC_MIC_REQUEST') {
+      const reply = (result, error) => evt.source?.postMessage?.({ type: 'BC_MIC_RESPONSE', id: msg.id, result, error }, _replyTarget);
+      if (!isSandboxed) return reply(null, 'mic.record is for sandboxed apps');
+      if (![...document.querySelectorAll('#v3-main iframe')].some(f => f.contentWindow === evt.source)) return reply(null, 'mic.record works for the app that is open');
+      if (navigator.userActivation && !navigator.userActivation.isActive) return reply(null, 'mic.record: only right after a tap or a key');
+      _sandboxMic(String(_frameMeta.about?.name || _frameMeta.appId || 'this app'), msg.title, msg.most).then(x => reply(x), e => reply(null, e?.message || String(e))); return;
     }
 
     // The whole screen, asked for by the app: what the button ⛶ above it does, and only for the app that is open. Getting out is always allowed.

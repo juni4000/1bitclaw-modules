@@ -72,7 +72,7 @@ Never:
 - Ask for a payment to an address of its choice. A record carries 1 satoshi to each of its anchors and the network fee, nothing else. What people can pay for: the app and every NFT made in it (section 3), and the work of other people that they signed themselves (pay, below).
 - Deploy or call a contract, move a token or an NFT, buy in the Data Market. An app may read them (data.fetch, fetchTx) and, with navigate, open the page where the person does it: ctx.navigate('contracts'), ctx.navigate('datamarket').
 - Use localStorage, sessionStorage, IndexedDB or cookies: they throw SecurityError. Keep state in variables and save it with store.
-- Use alert, confirm, prompt, window.open, links to a new tab (use openLink), your own downloads (use saveFile), requestFullscreen (use screen.full), the microphone, the camera or geolocation: the browser blocks them in this frame. Draw your own dialogs; document.execCommand('copy') works after a tap, navigator.clipboard does not.
+- Use alert, confirm, prompt, window.open, links to a new tab (use openLink), your own downloads (use saveFile), requestFullscreen (use screen.full), the microphone (use mic.record), the camera or geolocation: the browser blocks them in this frame. Draw your own dialogs; document.execCommand('copy') works after a tap, navigator.clipboard does not.
 - Submit a form: the submit event never fires. Use a button with onclick.
 - Work while it is closed. For work in the background make an agent on the Run Agent page; its script reacts to records on the chain.
 - Be operated by the site's AI assistant: it does not see the fields and buttons inside the frame.
@@ -214,6 +214,12 @@ A page outside this site. No permission is needed, the person is asked every tim
 
     openLink('https://example.com/page')         // → true, or false if the person said no
     // Only right after a tap or a key. The site shows the whole address, then opens it in a new tab.
+
+A voice. No permission is needed: the site records it in its own window, and your app gets only the result.
+
+    mic.record({ title: 'Say your line', most: 30 })   // → { type, bytes, seconds }, or null if the person said no
+    // Only right after a tap or a key. most: seconds, up to 120. bytes: a Uint8Array with about 64 kbit/s;
+    // type: audio/mp4, or audio/webm where the browser makes no mp4. AudioContext.decodeAudioData reads both.
 
 Free time. When your price has a trial (section 3), the app may save and end gently:
 
